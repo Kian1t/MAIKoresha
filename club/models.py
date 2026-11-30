@@ -237,11 +237,11 @@ class Project(models.Model):
 
     @property
     def cover_url(self):
-        from .thumbnails import digest
+        from projects.covers import cover_version
         if hasattr(self, "cover"):
             version = self.cover.digest
         elif self.repository:
-            version = digest(self.repository)
+            version = cover_version(self.repository)
         else:
             return ""
         return reverse("projects:cover", args=[self.pk, version])

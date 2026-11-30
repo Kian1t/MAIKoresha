@@ -33,16 +33,21 @@ class SocialImage(HTMLParser):
                 self.url = fields.get("content") or ""
 
 
+def cover_version(repository):
+    if urlsplit(repository).hostname == "github.com":
+        return digest("github-preview-v2:" + repository)
+    return digest(repository)
+
+
 def repository_thumbnail(repository):
     def load():
         if urlsplit(repository).hostname == "github.com":
             parser = SocialImage()
             parser.feed(download(repository, ["github.com"], head_only=True).decode("utf-8", "replace"))
             url = parser.url
-            # GitHub's generated card also contains the owner's avatar. Only use custom artwork.
-            if urlsplit(url).hostname != "repository-images.githubusercontent.com":
+            domains = ["repository-images.githubusercontent.com", "opengraph.githubassets.com", "avatars.githubusercontent.com"]
+            if urlsplit(url).hostname not in domains:
                 return b""
-            domains = ["repository-images.githubusercontent.com"]
         else:
             path = quote(urlsplit(repository).path.strip("/"), safe="")
             project = json.loads(download(f"https://gitlab.com/api/v4/projects/{path}", ["gitlab.com"]))
@@ -54,4 +59,4 @@ def repository_thumbnail(repository):
             domains = ["gitlab.com", "gitlab-static.net"]
         return webp(BytesIO(download(url, domains)), (640, 320))
 
-    return cached_thumbnail(digest(repository), load)
+    return cached_thumbnail(cover_version(repository), load)

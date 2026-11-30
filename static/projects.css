@@ -1,6 +1,6 @@
 .projects-page { background:radial-gradient(ellipse at 82% 25%,#22213865,transparent 44%),radial-gradient(ellipse at 10% 68%,#14273455,transparent 50%),var(--paper); }
 .projects-page .mast { background:transparent; }
-.projects-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; padding:clamp(2rem,7vw,6rem) 0 2rem; }
+.project-gallery-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
 .project-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-width)),1fr)); gap:1rem; }
 .project-search { padding:clamp(1rem,2.5vw,1.6rem); border:1px solid var(--line); border-radius:22px; margin-bottom:1.35rem; }
 .project-search-head,.project-query,.project-search-foot,.skill-chips { display:flex; align-items:center; gap:.65rem; }

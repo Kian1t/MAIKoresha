@@ -22,9 +22,9 @@ class Command(BaseCommand):
         if Profile.objects.exclude(member__user__username__startswith="map-demo-").exists():
             raise CommandError("В выбранной базе уже есть профили другого каталога.")
         samples = [
-            ("lead", "Наставник проекта", "М8О-401Б-20", 2024, "python"),
-            ("web", "Разработчик интерфейса", "М8О-101Б-26", None, "react"),
-            ("data", "Инженер данных", "М8О-202Б-25", None, "sql"),
+            ("lead", "Наставник проекта", "М8О-401БВ-20", 2024, "python"),
+            ("web", "Разработчик интерфейса", "М8О-101БВ-26", None, "react"),
+            ("data", "Инженер данных", "М8О-202БВ-25", None, "sql"),
             ("peer", "Выпускник команды", "", 2024, "python"),
             ("alum", "Выпускница лаборатории", "", 2023, "sql"),
         ]
@@ -41,6 +41,9 @@ class Command(BaseCommand):
             person, _ = Profile.objects.get_or_create(member=member, defaults={
                 "name": name, "study_group": group, "is_graduate": bool(year), "graduation_year": year,
                 "opportunity": "project" if key == "data" else ""})
+            if group and person.study_group == group.replace("БВ-", "Б-"):
+                person.study_group = group
+                person.save(update_fields=["study_group"])
             person.skills.add(*Skill.objects.filter(slug=skill))
             people.append(person)
         project, _ = Project.objects.get_or_create(owner=people[0], title="Атлас кампуса",

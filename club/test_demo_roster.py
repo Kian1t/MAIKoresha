@@ -24,15 +24,33 @@ class DemoRosterTests(TestCase):
         roster = Profile.objects.filter(member__user__username__startswith="demo-roster-")
         counts = roster.order_by().values("study_group").annotate(total=Count("pk"))
         self.assertEqual({row["study_group"]: row["total"] for row in counts}, {
-            "М8О-101Б-26": 27, "М8О-102Б-26": 25, "М8О-103Б-26": 27,
-            "М8О-104Б-26": 28, "М8О-105Б-26": 27, "М8О-106Б-26": 24,
+            "М8О-101БВ-26": 27, "М8О-102БВ-26": 25, "М8О-103БВ-26": 27,
+            "М8О-104БВ-26": 28, "М8О-105БВ-26": 27, "М8О-106БВ-26": 24,
         })
         for name in roster.values_list("name", flat=True):
             self.assertRegex(name, r"^[А-Яа-яЁё]{2,}(?:[ -][А-Яа-яЁё]{2,})+$")
-        self.assertEqual(Profile.objects.count(), 158)
+        self.assertEqual(Profile.objects.count(), 162)
         self.assertFalse(VerifiedEmail.objects.filter(member__profile__in=roster).exists())
         self.assertFalse(roster.annotate(n=Count("skills")).filter(n__lt=3).exists())
-        self.assertEqual(Contribution.objects.filter(profile__in=roster).order_by().values("text").distinct().count(), 158)
+        self.assertEqual(Contribution.objects.filter(profile__in=roster, project__repository_url="").order_by().values("text").distinct().count(), 158)
+
+        totals = [0, 0, 0]
+        all_same = all_different = False
+        for project in Project.objects.filter(repository_url="").select_related("owner"):
+            groups = list(project.contributions.values_list("profile__study_group", flat=True))
+            same = groups.count(project.owner.study_group)
+            second = project.contributions.filter(profile__study_year=2).count()
+            totals[0] += same
+            totals[1] += len(groups) - same - second
+            totals[2] += second
+            all_same |= same == len(groups)
+            all_different |= len(set(groups)) == len(groups)
+        self.assertEqual(totals, [106, 52, 18])
+        self.assertTrue(all_same and all_different)
+        imported = Project.objects.exclude(repository_url="")
+        self.assertEqual(imported.count(), 6)
+        self.assertEqual(Contribution.objects.filter(project__in=imported).count(), 13)
+        self.assertEqual(imported.get(title="Red Wings Network Strategy").contributions.count(), 5)
 
         profile = roster.get(name="Кирилл Зотов")
         credit = profile.contributions.get()
@@ -50,8 +68,8 @@ class DemoRosterTests(TestCase):
         credit.refresh_from_db()
         self.assertEqual(credit.text, "Отредактированная учебная история.")
         self.assertEqual(roster.count(), 158)
-        self.assertEqual(Project.objects.filter(owner__in=roster).count(), 30)
-        self.assertEqual(Contribution.objects.filter(profile__in=roster).count(), 158)
+        self.assertEqual(Project.objects.filter(owner__in=roster).count(), 36)
+        self.assertEqual(Contribution.objects.filter(profile__in=roster).count(), 171)
 
     @override_settings(DEMO_MODE=True)
     def test_existing_demo_groups_and_retired_placeholders(self):

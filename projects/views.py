@@ -12,8 +12,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 
 from club.models import Contribution, Membership, Profile
 from club.views import member_only
-from club.thumbnails import digest
-from .covers import repository_thumbnail
+from .covers import cover_version, repository_thumbnail
 from .forms import TeamMemberForm
 from .models import TeamOpening
 from .recruitment import notice_roles, project_cards, published_projects, recruitment_feed
@@ -60,7 +59,7 @@ def cover(request, member, pk, version):
     project = get_object_or_404(published_projects(), pk=pk)
     if hasattr(project, "cover") and project.cover.digest == version:
         return HttpResponse(bytes(project.cover.image), content_type="image/webp")
-    if not hasattr(project, "cover") and project.repository and digest(project.repository) == version:
+    if not hasattr(project, "cover") and project.repository and cover_version(project.repository) == version:
         data = repository_thumbnail(project.repository)
         if data:
             return HttpResponse(data, content_type="image/webp")
