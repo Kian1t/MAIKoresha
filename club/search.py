@@ -1,11 +1,12 @@
 from django.core.paginator import Paginator
 from django.db.models import Aggregate, Count, Exists, Func, IntegerField, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Coalesce
+from django.db.models.fields.json import KT
 from django.utils import timezone
 
 from .experience import month_index, total_months
 from .groups import parse_group
-from .models import Contribution, Profile, Project, Skill, WorkExperience
+from .models import Contribution, LinkedAccount, Profile, Project, Skill, WorkExperience
 
 
 EXPERIENCE = {
@@ -20,7 +21,10 @@ def published_profiles():
     credits = Contribution.objects.filter(project__owner__member__is_active=True, project__owner__member__user__is_active=True)
     return Profile.objects.filter(member__is_active=True, member__user__is_active=True).annotate(
         in_project=Exists(Project.objects.filter(owner_id=OuterRef("pk"))) | Exists(credits.filter(profile_id=OuterRef("pk"))),
-    ).prefetch_related(
+    ).select_related("member").prefetch_related(
+        Prefetch("member__linked_accounts", queryset=LinkedAccount.objects.only("member_id", "provider", "url").annotate(
+            photo_value=KT("details__photo"),
+        )),
         "skills", Prefetch("contributions", queryset=credits.select_related("project")),
     )
 
@@ -50,7 +54,7 @@ def filter_experience(people, level, today):
     return people if maximum is None else people.filter(months__lte=maximum)
 
 
-def search_context(params):
+def search_context(params, *, include_matches=True):
     selected = set(filter(None, params.getlist("skill")))
     query = params.get("q", "").strip()[:150]
     query_group = parse_group(query)
@@ -90,7 +94,7 @@ def search_context(params):
             people = people.none()
         else:
             people = people.alias(course=Func("study_group", "study_year", function="club_study_course",
-                                               output_field=IntegerField())).filter(course=int(year))
+                                               output_field=IntegerField())).filter(course=int(year), is_graduate=False)
     if opportunity:
         people = people.filter(opportunity=opportunity)
     if selected:
@@ -100,9 +104,9 @@ def search_context(params):
     if level in EXPERIENCE:
         people = filter_experience(people, level, today)
     people = filter_words(people, words)
-    page = Paginator(people.prefetch_related("jobs"), PAGE_SIZE).get_page(params.get("page"))
+    page = Paginator(people.prefetch_related("jobs"), PAGE_SIZE).get_page(params.get("batch")) if include_matches else None
     matches = []
-    for person in page:
+    for person in page or ():
         jobs = list(person.jobs.all())
         months = total_months((month_index(job.start), month_index(job.end or today)) for job in jobs)
         matches.append({"person": person, "months": months, "job": jobs[0] if jobs else None})

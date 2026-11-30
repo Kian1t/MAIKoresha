@@ -42,8 +42,13 @@ def text_value(value, limit=200):
 
 def photo_url(value):
     url = text_value(value, 2048)
-    parsed = urlsplit(url)
-    return url if parsed.scheme == "https" and parsed.hostname and not parsed.username else ""
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme == "https" and parsed.hostname and not parsed.username:
+            return url
+    except ValueError:
+        pass
+    return ""
 
 
 def identity(external_id, *, username="", url="", **details):

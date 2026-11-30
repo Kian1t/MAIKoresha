@@ -4,22 +4,40 @@ from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.vary import vary_on_headers
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from club.models import Contribution, Profile
+from club.models import Contribution, Membership, Profile
 from club.views import member_only
+from club.thumbnails import digest
+from .covers import repository_thumbnail
 from .forms import TeamMemberForm
 from .models import TeamOpening
-from .recruitment import project_cards, published_projects, recruitment_feed
+from .recruitment import notice_roles, project_cards, published_projects, recruitment_feed
 from .search import gallery_search
 
 
 @member_only
+@require_http_methods(["GET", "POST"])
 def notices(request, member):
-    return render(request, "projects/notices.html", {"member": member, **recruitment_feed(member)})
+    if request.method == "POST":
+        try:
+            through = int(request.POST.get("through", ""))
+        except ValueError:
+            return HttpResponseBadRequest()
+        if not 0 < through < 2**63:
+            return HttpResponseBadRequest()
+        # A stale tab can acknowledge only roles that existed in its snapshot.
+        latest = notice_roles(member).filter(pk__lte=through).order_by("-pk").values_list("pk", flat=True).first()
+        if latest:
+            Membership.objects.filter(pk=member.pk, last_seen_opening_id__lt=latest).update(last_seen_opening_id=latest)
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return HttpResponse(status=204)
+        return redirect("home")
+    return render(request, "projects/notices.html", recruitment_feed(member))
 
 
 @member_only
@@ -34,6 +52,20 @@ def gallery(request, member, mine=False):
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         template = "projects/gallery_results.html"
     return render(request, template, context)
+
+
+@member_only(image=True)
+@require_GET
+def cover(request, member, pk, version):
+    project = get_object_or_404(published_projects(), pk=pk)
+    if hasattr(project, "cover") and project.cover.digest == version:
+        return HttpResponse(bytes(project.cover.image), content_type="image/webp")
+    if not hasattr(project, "cover") and project.repository and digest(project.repository) == version:
+        data = repository_thumbnail(project.repository)
+        if data:
+            return HttpResponse(data, content_type="image/webp")
+        return HttpResponse(status=404)
+    raise Http404
 
 
 @member_only

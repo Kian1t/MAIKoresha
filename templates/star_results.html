@@ -1,3 +1,2 @@
 {% include "map_results.html" %}
-{% include "people_pages.html" %}
-{% include "star_data.html" %}
+{{ people|json_script:"map-matches" }}

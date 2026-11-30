@@ -1,4 +1,12 @@
 (() => {
+  const avatar = document.getElementById("avatar");
+  avatar.addEventListener("change", event => {
+    if (event.target.name === "photo" && event.target.files.length) {
+      avatar.elements.avatar_source.value = "upload";
+    } else if (event.target.name === "avatar_source" && event.target.value !== "upload") {
+      avatar.elements.photo.value = "";
+    }
+  });
   const profile = document.getElementById("editor-form");
   const initial = new URLSearchParams(new FormData(profile)).toString();
   const protectEdits = event => {

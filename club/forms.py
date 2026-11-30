@@ -5,6 +5,8 @@ from django import forms
 
 from .models import Contribution, Profile, Project, Skill
 from .groups import parse_group
+from .thumbnails import MAX_BYTES, webp
+from projects.covers import repository_url
 
 
 class ProfileForm(forms.ModelForm):
@@ -51,7 +53,10 @@ class ProfileForm(forms.ModelForm):
 
     class Meta:
         model = Profile
-        fields = ["name", "study_group", "desired_role", "opportunity", "skills", "github_url", "hh_url", "telegram_username"]
+        fields = ["name", "study_group", "study_year", "is_graduate", "graduation_year", "map_photo",
+                  "desired_role", "opportunity", "skills", "github_url", "hh_url", "telegram_username"]
+        help_texts = {"study_year": "Если указана группа, курс определяется по её номеру.",
+                      "graduation_year": "Для выпускников. Можно оставить пустым."}
         labels = {"study_group": "Группа МАИ"}
         widgets = {
             "name": forms.TextInput(attrs={"autocomplete": "name", "placeholder": "Имя и фамилия"}),
@@ -66,9 +71,14 @@ class ProfileForm(forms.ModelForm):
         info = parse_group(value)
         if info:
             return info.code
-        if self.instance.pk and value == self.instance.study_group:
+        if not value or self.instance.pk and value == self.instance.study_group:
             return value
         raise forms.ValidationError("Введите полное обозначение из личного кабинета МАИ, например М8О-103БВ-26.")
+
+    def clean_study_year(self):
+        if "study_year" not in self.data and self.cleaned_data.get("study_group") == self.instance.study_group:
+            return self.instance.study_year
+        return self.cleaned_data["study_year"]
 
     def clean_github_url(self):
         value = self.cleaned_data["github_url"]
@@ -99,6 +109,10 @@ class ProfileForm(forms.ModelForm):
 
 
 class ProjectForm(forms.ModelForm):
+    cover_file = forms.FileField(label="Своя обложка", required=False,
+        help_text="До 5 МБ. Загруженная обложка заменит превью репозитория.",
+        widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif"}))
+    remove_cover = forms.BooleanField(label="Убрать свою обложку и использовать превью репозитория", required=False)
     contribution = forms.CharField(
         label="Мой вклад", max_length=Contribution._meta.get_field("text").max_length,
         widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Какую часть работы сделали лично вы?"}),
@@ -106,7 +120,8 @@ class ProjectForm(forms.ModelForm):
 
     class Meta:
         model = Project
-        fields = ["title", "description", "technologies", "contribution", "result_url"]
+        fields = ["title", "description", "technologies", "contribution", "result_url", "repository_url", "cover_file", "remove_cover"]
+        help_texts = {"repository_url": "GitHub или GitLab.com. Клуб сохранит картинку из публичного репозитория, если она доступна."}
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Что делает проект и для кого?"}),
             "technologies": forms.CheckboxSelectMultiple(),
@@ -116,6 +131,24 @@ class ProjectForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["technologies"].queryset = Skill.objects.order_by("category", "name")
+        if not self.instance.pk or not hasattr(self.instance, "cover"):
+            self.fields.pop("remove_cover")
+
+    def clean_repository_url(self):
+        value = self.cleaned_data["repository_url"]
+        if self.is_bound and "repository_url" not in self.data:
+            return self.instance.repository_url
+        if value and not repository_url(value):
+            raise forms.ValidationError("Укажите ссылку на репозиторий GitHub или GitLab.com.")
+        return repository_url(value)
+
+    def clean_cover_file(self):
+        upload = self.cleaned_data.get("cover_file")
+        if upload:
+            if upload.size > MAX_BYTES:
+                raise forms.ValidationError("Выберите обложку размером до 5 МБ.")
+            return webp(upload, (640, 320))
+        return None
 
     def clean_result_url(self):
         value = self.cleaned_data["result_url"]

@@ -1,0 +1,12 @@
+.sized-cards { min-width:0; --card-width:290px; --card-pad:1.35rem; --avatar-size:48px; }
+.sized-cards:has([value="compact"]:checked) { --card-width:205px; --card-pad:.85rem; --avatar-size:34px; }
+.sized-cards:has([value="large"]:checked) { --card-width:400px; --card-pad:2rem; --avatar-size:60px; }
+.directory-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; margin:.9rem 0 1.15rem; }
+.directory-toolbar output { color:var(--muted); font-size:.9rem; }
+.card-sizes { display:inline-flex; padding:3px; margin:0; min-width:0; border:1px solid var(--line); border-radius:20px; background:var(--glass); }
+.card-sizes label { position:relative; cursor:pointer; }
+.card-sizes input { position:absolute; opacity:0; width:1px; height:1px; }
+.card-sizes span { display:block; padding:.45rem .7rem; border-radius:16px; color:var(--muted); font-size:.82rem; }
+.card-sizes input:checked + span { background:#ffffff19; color:var(--ink); box-shadow:var(--rim); }
+.card-sizes input:focus-visible + span { outline:2px solid #a7c8ff; }
+@media(max-width:760px) { .sized-cards:has([value="compact"]:checked) { --card-width:145px; } }

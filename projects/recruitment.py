@@ -5,7 +5,8 @@ from .models import TeamOpening
 
 
 def published_projects():
-    return Project.objects.filter(owner__member__is_active=True, owner__member__user__is_active=True).select_related("owner__member")
+    return Project.objects.filter(owner__member__is_active=True, owner__member__user__is_active=True).select_related(
+        "owner__member", "cover").defer("cover__image")
 
 
 def author_links(path):
@@ -37,15 +38,26 @@ def attach_project_cards(profiles, member):
     return projects
 
 
-def recruitment_feed(member):
+def notice_roles(member):
     if member.project_alerts == Membership.ProjectAlerts.OFF:
-        return {"team_notices": [], "has_more_notices": False}
+        return TeamOpening.objects.none()
     roles = TeamOpening.objects.filter(closed=False, project__in=published_projects()).exclude(
         project__owner__member=member,
     ).exclude(project__contributions__profile__member=member)
     if member.project_alerts == Membership.ProjectAlerts.MATCH:
         roles = roles.filter(skills__profile__member=member).distinct()
-    roles = roles.select_related("project__owner__member").prefetch_related("skills", author_links("project__owner__member__linked_accounts"))
+    return roles
+
+
+def recruitment_feed(member):
+    roles = notice_roles(member).select_related("project__owner__member", "project__cover").defer("project__cover__image").prefetch_related(
+        "skills", author_links("project__owner__member__linked_accounts"),
+    )
     limit = 8
     latest = list(roles.order_by("-pk")[:limit + 1])
-    return {"team_notices": [(role.project, role) for role in latest[:limit]], "has_more_notices": len(latest) > limit}
+    unread = sum(role.pk > member.last_seen_opening_id for role in latest)
+    return {
+        "member": member, "team_notices": [(role.project, role) for role in latest[:limit]],
+        "has_more_notices": len(latest) > limit, "unread": f"{limit}+" if unread > limit else unread,
+        "latest_opening": latest[0].pk if latest else 0,
+    }

@@ -57,8 +57,8 @@ class LinkedAccountAdmin(IdentityAdmin):
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
     form = ProfileForm
-    exclude = ["study_year"]
-    list_display = ["name", "study_group", "member"]
+    list_display = ["name", "study_group", "is_graduate", "graduation_year", "member"]
+    list_filter = ["is_graduate", "graduation_year"]
     search_fields = ["name", "study_group"]
     filter_horizontal = ["skills"]
     readonly_fields = ["member"]

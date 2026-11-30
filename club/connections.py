@@ -9,6 +9,7 @@ import jwt
 from django.conf import settings
 from django.contrib import messages
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -16,7 +17,8 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_GET, require_POST
 
 from . import providers
-from .models import LinkedAccount
+from .avatars import warm_avatar_thumbnail
+from .models import LinkedAccount, Membership
 from .views import member_only
 
 
@@ -75,11 +77,14 @@ def callback(request, member, provider):
         data = fetch[provider](exchange, flow)
         with transaction.atomic():
             LinkedAccount.objects.update_or_create(member=member, provider=provider, defaults=data)
+            Membership.objects.filter(pk=member.pk, avatar_source__in=("auto", provider)).update(
+                avatar_revision=F("avatar_revision") + 1)
     except IntegrityError:
         messages.error(request, f"Этот аккаунт {label} уже привязан к другому участнику.")
     except (OSError, HTTPException, ValueError, KeyError, TypeError, jwt.PyJWTError):
         messages.error(request, f"{label} не подтвердил привязку. Попробуйте ещё раз.")
     else:
+        warm_avatar_thumbnail(member.pk)
         messages.success(request, f"Аккаунт {label} подключён. Данные обновлены.")
     return back_to_provider(provider)
 
@@ -89,6 +94,8 @@ def callback(request, member, provider):
 def disconnect(request, member, provider):
     with transaction.atomic():
         deleted, _ = member.linked_accounts.filter(provider=provider).delete()
+        if deleted:
+            Membership.objects.filter(pk=member.pk, avatar_source=provider).update(avatar_source="initials")
         if deleted and provider == "telegram":
             member.show_telegram = False
             member.save(update_fields=["show_telegram"])

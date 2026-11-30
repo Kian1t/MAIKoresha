@@ -1,13 +1,19 @@
 from django.urls import path
 
-from . import recruiting, views
+from . import avatars, recruiting, views
 
 urlpatterns = [
+    path("me/avatar/", avatars.set_avatar, name="set_avatar"),
+    path("avatars/<int:member_id>/", avatars.uploaded_avatar, name="uploaded_avatar"),
+    path("avatars/<int:member_id>/<slug:version>.webp", avatars.avatar_thumbnail, name="avatar_thumbnail"),
     path("find/", views.directory, {"open_search": True}, name="find_people"),
     path("find/map-results/", recruiting.map_results, name="map_results"),
     path("find/suggest/", recruiting.suggest_skill, name="suggest_skill"),
     path("me/experience/new/", recruiting.edit_job, name="add_job"),
     path("me/experience/<int:pk>/", recruiting.edit_job, name="edit_job"),
+    path("map/stars/", views.star_page, name="star_page"),
+    path("map/projects/", views.map_projects, name="map_projects"),
+    path("map/cards/<int:pk>/", views.star_card, name="star_card"),
     path("", views.home, name="home"),
     path("people/", views.directory, name="directory"),
     path("people/<int:pk>/", views.person, name="person"),

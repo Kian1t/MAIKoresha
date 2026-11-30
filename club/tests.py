@@ -72,12 +72,14 @@ class ClubFlowTests(TestCase):
         self.assertEqual((info.institute, info.number, info.education, info.admission_year),
                          (8, "03", "Базовое высшее образование", 2026))
         second = Profile.objects.create(member=self.reader.membership, name="Другой институт", study_group="М3О-103БВ-26")
-        people = self.client.get(reverse("home")).context["people"]
-        self.assertEqual({p["group_label"] for p in people}, {"103"})
-        self.assertEqual(len({p["group"] for p in people}), 2)
+        sky = self.client.get(reverse("home")).context["sky"]
+        self.assertEqual([p["id"] for p in sky["people"]], [profile.pk])
+        clusters = sky["galaxies"][0]["clusters"]
+        self.assertEqual({c["label"] for c in clusters}, {"103"})
+        self.assertEqual(len({c["full"] for c in clusters}), 2)
         query = {"year": "1", "institute": "8", "program": "БВ", "admission": "2026", "group": "M8O-103БВ-26"}
         for route in ["home", "directory", "find_people", "map_results"]:
-            rows = self.client.get(reverse(route), query).context["matches"]
+            rows = self.client.get(reverse(route), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest").context["matches"]
             self.assertEqual([row["person"] for row in rows], [profile])
         # Existing partial group labels remain editable without inventing a cohort.
         Profile.objects.filter(pk=second.pk).update(study_group="М8О · 2 курс", study_year=2)

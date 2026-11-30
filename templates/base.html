@@ -1,16 +1,18 @@
-{% load static %}<!doctype html>
+{% load static notifications %}<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b0c10">
   <title>{% block title %}Мои кореша{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'club.css' %}?v=account-bubble">
+  <link rel="stylesheet" href="{% static 'club.css' %}?v=thumbnails">
+  <script src="{% static 'avatar-fallback.js' %}?v=covers" defer></script>
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'glass.css' %}?v=wordmarks">
-  <link rel="stylesheet" href="{% static 'recruitment.css' %}">
+  <link rel="stylesheet" href="{% static 'recruitment.css' %}?v=bell">
   <link rel="stylesheet" href="{% static 'motion.css' %}">
-  <script defer src="{% static 'project-peek.js' %}"></script>
+  <script defer src="{% static 'project-peek.js' %}?v=bell"></script>
+  {% if request.club_member %}<script defer src="{% static 'notifications.js' %}?v=deferred"></script>{% endif %}
   <script defer src="{% static 'glass.js' %}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -42,7 +44,9 @@
       {% endif %}
         <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.6"/><path d="m15.4 15.4 5.1 5.1"/></svg>
       </a>
+      {% if request.club_member %}{% notification_bell request.club_member defer_catalog|default:False %}{% endif %}
       <a class="account-trigger search-trigger liquid" href="{% url 'account' %}" aria-label="Аккаунт" title="Аккаунт"{% if account_tab %} aria-current="page"{% endif %}>
+        {% with photo=request.club_member.thumbnail_url %}{% if photo %}<img class="account-photo" src="{{ photo }}" alt="" width="40" height="40" decoding="async">{% endif %}{% endwith %}
         <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M4.8 20c.5-4 3.1-6.1 7.2-6.1s6.7 2.1 7.2 6.1"/></svg>
       </a></div>
     {% else %}<span class="mast-note">Студенческий клуб МАИ</span>{% endif %}

@@ -1,0 +1,92 @@
+import hashlib
+from datetime import timedelta
+from http.client import HTTPException
+from io import BytesIO
+from urllib.error import HTTPError, URLError
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+from PIL import Image, ImageOps
+
+from .models import CachedThumbnail
+
+
+MAX_BYTES = 5 * 1024 * 1024
+
+
+def digest(value):
+    return hashlib.sha256(value.encode() if isinstance(value, str) else value).hexdigest()
+
+
+def webp(source, size):
+    try:
+        with Image.open(source, formats=["JPEG", "PNG", "WEBP", "GIF"]) as image:
+            if image.width * image.height > 16_000_000:
+                raise ValidationError("Максимальное разрешение — 16 мегапикселей.")
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            thumb = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
+            output = BytesIO()
+            thumb.save(output, "WEBP", quality=78, method=4)
+            return output.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValidationError("Не удалось прочитать изображение.") from error
+
+
+def download(url, allowed_domains, *, head_only=False):
+    """Make an anonymous HTTPS request. Validate every redirect before following it."""
+    def check(address):
+        parsed = urlsplit(address)
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.password is not None
+                or parsed.port not in (443, None) or not any(
+                    parsed.hostname == domain or (parsed.hostname or "").endswith("." + domain)
+                    for domain in allowed_domains)):
+            raise ValueError("Unsupported image host")
+
+    class Redirect(HTTPRedirectHandler):
+        max_redirections = 3
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            check(urljoin(req.full_url, newurl))
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    check(url)
+    request = Request(url, headers={"User-Agent": "MAI-Koresha/1.0"})
+    with build_opener(Redirect()).open(request, timeout=4) as response:
+        if head_only:
+            return response.read(256 * 1024)
+        data = response.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("Image too large")
+        return data
+
+
+def cached_thumbnail(key, load):
+    """Lease a cache miss outside the network request, including across worker processes."""
+    now = timezone.now()
+    hit = CachedThumbnail.objects.filter(pk=key).first()
+    if hit is not None and (hit.retry_at is None or hit.retry_at > now):
+        return bytes(hit.image)
+    lease = now + timedelta(seconds=45)
+    with transaction.atomic():
+        row, created = CachedThumbnail.objects.select_for_update().get_or_create(pk=key, defaults={"retry_at": lease})
+        if not created:
+            if row.retry_at is None or row.retry_at > now:
+                return bytes(row.image)
+            row.retry_at = lease
+            row.save(update_fields=["retry_at"])
+    retry = None
+    try:
+        image = load()
+    except HTTPError as error:
+        image = b""
+        if error.code not in (404, 410):
+            retry = timezone.now() + timedelta(minutes=10)
+    except (OSError, URLError, HTTPException):
+        image, retry = b"", timezone.now() + timedelta(minutes=10)
+    except (ValidationError, ValueError, KeyError, TypeError):
+        image = b""
+    CachedThumbnail.objects.filter(pk=key, retry_at=lease).update(image=image, retry_at=retry)
+    return image

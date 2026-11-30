@@ -1,5 +1,5 @@
 <aside class="account-sidebar">
-  {% if profile.pk %}<div class="account-identity"><span class="avatar small" aria-hidden="true">{{ profile.initials }}</span>
+  {% if profile.pk %}<div class="account-identity"><span class="avatar small" aria-hidden="true">{% include "avatar_contents.html" with photo=profile.member.thumbnail_url %}</span>
     <div><strong>{{ profile.name }}</strong>{% if profile.study_group %}<p class="muted">{{ profile.study_group }}</p>{% endif %}</div></div>{% endif %}
   <nav class="account-tabs" aria-label="Разделы аккаунта">
     <a href="{% url 'account' %}"{% if account_tab == 'general' %} aria-current="page"{% endif %}>Общие настройки</a>

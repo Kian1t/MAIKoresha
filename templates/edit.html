@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% load static %}
-{% block head %}{% if openings %}<script defer src="{% static 'opening-editor.js' %}"></script>{% elif connections %}<script defer src="{% static 'profile-editor.js' %}"></script>{% endif %}{% endblock %}
+{% block head %}{% if openings %}<script defer src="{% static 'opening-editor.js' %}"></script>{% elif connections %}<script defer src="{% static 'profile-editor.js' %}?v=avatars"></script>{% endif %}{% endblock %}
 {% block title %}{{ title }} · {{ active_product.name }}{% endblock %}
 {% block content %}
 {% if active_product.namespace == 'projects' %}<a class="crumb" href="{% url 'projects:index' %}">Все проекты</a>{% elif not account_tab %}<a class="crumb" href="{% url 'directory' %}">Каталог участников</a>{% endif %}
 <div class="editor"><header><h1>{{ title }}</h1><p class="muted">{{ intro }}</p></header>
-<div class="edit-form"><form id="editor-form" method="post">{% csrf_token %}
+<div class="edit-form">{% if connections %}{% include "avatar_settings.html" %}{% endif %}<form id="editor-form" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in editor_fields|default:form %}
 {% if field.name == 'skills' or field.name == 'technologies' %}<fieldset class="field"><legend>{{ field.label }}</legend>{{ field.errors }}
@@ -13,7 +13,7 @@
 {% regroup field by data.value.instance.category as groups %}{% for group in groups %}
 <details class="skill-group"><summary>{{ group.grouper }}</summary><div class="pick-skills">{% for option in group.list %}<label>{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}</div></details>{% endfor %}
 <a class="text-link" target="_blank" rel="noopener" href="{% url 'suggest_skill' %}">Предложить навык</a></fieldset>
-{% else %}<div class="field">{{ field.label_tag }}{% if not field.field.required %}<small>необязательно</small>{% endif %}{{ field }}{{ field.errors }}</div>{% endif %}
+{% else %}<div class="field">{{ field.label_tag }}{% if not field.field.required %}<small>необязательно</small>{% endif %}{{ field }}{% if field.help_text %}<small class="muted" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endif %}
 {% endfor %}
 {% if openings %}
 <section class="opening-editor" aria-labelledby="team-heading"><h2 id="team-heading">Набор в команду</h2><p class="muted">Добавьте роль и навыки. Участники смогут написать вам в Telegram, если вы открыли контакт в своём профиле.</p>

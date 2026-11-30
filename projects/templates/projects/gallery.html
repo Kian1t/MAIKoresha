@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{% if mine %}Мои проекты{% else %}Проекты{% endif %} · МАИ Projects{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}">
+{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=card-size">
+<link rel="stylesheet" href="{% static 'card-size.css' %}">
+<script defer src="{% static 'directory-size.js' %}"></script>
 <script defer src="{% static 'project-search.js' %}"></script>{% endblock %}
 {% block body_class %}projects-page{% endblock %}
 {% block content %}
-<header class="projects-heading"><h1>{% if mine %}Мои проекты{% else %}Проекты{% endif %}</h1><a class="button" href="{% url 'projects:new' %}">Добавить проект</a></header>
+<div class="sized-cards"><header class="projects-heading"><h1>{% if mine %}Мои проекты{% else %}Проекты{% endif %}</h1><a class="button" href="{% url 'projects:new' %}">Добавить проект</a></header>
 <section id="project-search" class="project-search liquid" aria-labelledby="project-search-title"{% if not search_open %} hidden{% endif %}>
   <div class="project-search-head"><h2 id="project-search-title">Поиск проектов</h2><a class="search-dismiss" href="{{ gallery_url }}" aria-label="Закрыть поиск">×</a></div>
   <form method="get" action="{{ gallery_url }}" id="project-filters" role="search" aria-label="Поиск проектов">
@@ -15,10 +17,11 @@
       <div class="skill-chips">{% for slug,name in skill_options %}<label><input type="checkbox" name="skill" value="{{ slug }}"{% if slug in selected %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div>
     </fieldset>{% endif %}
     <div class="project-search-foot"><label><input type="checkbox" name="recruiting" value="1"{% if recruiting %} checked{% endif %}> Только с открытыми ролями</label>
-      <output id="project-count" aria-live="polite">Найдено проектов: {{ projects|length }}</output>
+
       <a href="{{ gallery_url }}?search=1" class="text-link" id="project-search-reset"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
     </div>
   </form>
 </section>
-<div id="project-results">{% include "projects/gallery_results.html" %}</div>
+<div class="directory-toolbar"><output id="project-count" aria-live="polite">Найдено проектов: {{ projects|length }}</output>{% include "card_sizes.html" %}</div>
+<div id="project-results">{% include "projects/gallery_results.html" %}</div></div>
 {% endblock %}

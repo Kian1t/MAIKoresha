@@ -97,8 +97,10 @@ class ProjectsTests(TestCase):
         self.assertRedirects(self.client.get(url), detail)
         self.client.force_login(self.reader)
         self.peer.skills.add(skill)
-        for route in ("projects:index", "home", "directory", "projects:notices"):
+        for route in ("projects:index", "directory", "projects:notices"):
             self.assertContains(self.client.get(reverse(route)), url)
+        self.assertNotContains(self.client.get(reverse("home")), url)
+        self.assertIn(url, self.client.get(reverse("star_card", args=[self.owner.pk])).json()["html"])
         self.assertContains(self.client.get(detail), url)
         for _ in range(2):
             response = self.client.get(url)
@@ -181,6 +183,32 @@ class ProjectsTests(TestCase):
         self.owner.member.save()
         self.assertNotContains(self.client.get(feed), opening.role)
         self.assertEqual(self.client.get(reverse("projects:telegram_draft", args=[opening.pk])).status_code, 404)
+
+    def test_bell_acknowledges_only_the_opened_snapshot(self):
+        project = Project.objects.create(owner=self.owner, title="Портал")
+        first = TeamOpening.objects.create(project=project, role="Дизайнер")
+        self.client.force_login(self.reader)
+        feed = reverse("projects:notices")
+        for route in ("home", "directory", "projects:index", "account"):
+            page = self.client.get(reverse(route))
+            self.assertContains(page, 'data-unread="1"')
+            header = page.content.decode().split("</header>", 1)[0]
+            self.assertLess(header.index('id="club-search"'), header.index('id="notification-bell"'))
+            self.assertLess(header.index('id="notification-bell"'), header.index('class="account-trigger'))
+        second = TeamOpening.objects.create(project=project, role="Аналитик")
+        def acknowledge(through):
+            return self.client.post(feed, {"through": through}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(acknowledge(first.pk).status_code, 204)
+        self.assertContains(self.client.get(feed), 'data-unread="1"')
+        self.assertEqual(acknowledge(second.pk).status_code, 204)
+        self.assertEqual(acknowledge(first.pk).status_code, 204)
+        page = self.client.get(reverse("projects:index"))
+        self.assertContains(page, 'class="notification-badge" hidden')
+        self.assertContains(self.client.get(feed), second.role)
+        self.assertEqual(acknowledge("bad").status_code, 400)
+        self.assertEqual(self.owner.member.last_seen_opening_id, 0)
+        self.client.logout()
+        self.assertNotContains(self.client.get(reverse("login")), 'id="notification-bell"')
 
     def test_only_owner_can_add_teammate_after_a_conversation(self):
         project = Project.objects.create(owner=self.owner, title="Карта МАИ")

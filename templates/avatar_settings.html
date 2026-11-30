@@ -1,0 +1,19 @@
+<form class="avatar-editor" id="avatar" action="{% url 'set_avatar' %}" method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  <fieldset><legend>Фото профиля</legend>
+    <p class="muted">Автоматически показываем первое доступное фото в порядке привязки сервисов. Можно закрепить любой источник или загрузить своё фото.</p>
+    <div class="avatar-choices">
+      <label><input type="radio" name="avatar_source" value="auto" {% if avatar_member.avatar_source == 'auto' %}checked{% endif %}>Автоматически</label>
+      {% for service in connections %}{% with photo=service.account.photo %}{% if photo or avatar_member.avatar_source == service.key %}
+      <label><input type="radio" name="avatar_source" value="{{ service.key }}" {% if avatar_member.avatar_source == service.key %}checked{% endif %}{% if not photo %} disabled{% endif %}>
+        {% if photo %}<img src="{{ photo }}" alt="" referrerpolicy="no-referrer">{% endif %}{{ service.label }}{% if not photo %} · фото недоступно{% endif %}</label>
+      {% endif %}{% endwith %}{% endfor %}
+      <label><input type="radio" name="avatar_source" value="initials" {% if avatar_member.avatar_source == 'initials' %}checked{% endif %}>Инициалы</label>
+      <label><input type="radio" name="avatar_source" value="upload" {% if avatar_member.avatar_source == 'upload' %}checked{% endif %}>
+        {% if has_uploaded_avatar %}<img src="{% url 'uploaded_avatar' avatar_member.pk %}" alt="">{% endif %}Своё фото</label>
+    </div>
+    <label class="photo-file">Загрузить своё фото <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-format"></label>
+    <small class="muted" id="photo-format">JPEG, PNG или WebP до 5 МБ. Загруженный файл станет фото профиля.</small>
+  </fieldset>
+  <button class="button outline" type="submit">Сохранить фото</button>
+</form>

@@ -37,6 +37,9 @@
 .map-star.other { color:hsl(var(--territory-hue) 70% 83%); }
 .sky-key .distant { background:linear-gradient(120deg,#bba9fa,#9dc9f4,#efbb94); }
 .map-star.self { color:#ffdfa1; z-index:1; }
+.star-portrait { display:none; }
+.show-portraits .star-portrait.ready { display:block; position:absolute; z-index:1; width:32px; height:32px; border-radius:50%; object-fit:cover; border:1.5px solid currentColor; box-shadow:0 0 8px currentColor; pointer-events:none; }
+.show-portraits .map-star:has(.star-portrait.ready) .star-core { visibility:hidden; }
 .star-core { width:8px; height:8px; border-radius:50%; background:#fff; box-shadow:0 0 4px 2px currentColor,0 0 13px 4px currentColor,0 0 31px 4px color-mix(in srgb,currentColor 38%,transparent); position:relative; }
 .star-core::before,.star-core::after { content:""; position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:19px; height:1px; background:linear-gradient(90deg,transparent,currentColor,transparent); }
 .star-core::after { transform:translate(-50%,-50%) rotate(90deg); }
@@ -48,6 +51,10 @@
 .self .star-name { font-weight:650; color:#ffe4aa; }
 .map-label { pointer-events:none; font:600 .72rem var(--sans); letter-spacing:.095em; text-transform:uppercase; color:hsl(var(--territory-hue) 50% 82%); white-space:nowrap; text-shadow:0 1px 6px #080b15; }
 .map-label::before { content:"◇"; margin-right:.45rem; }
+.dense-overview .map-star:not(.self) { width:20px; height:20px; }
+.dense-overview .map-star:not(.self)::after { width:38px; height:38px; }
+.dense-overview .map-star:not(.self) .star-core { width:5px; height:5px; box-shadow:0 0 3px 1px currentColor,0 0 9px 2px currentColor; }
+.dense-overview .map-star:not(.self):not(:hover):not(:focus-visible):not([aria-expanded="true"]) .star-name { visibility:hidden; }
 @media(max-width:600px) {
   .map-label { --label-offset:-50%; font-size:.61rem; letter-spacing:.04em; }
   .map-star:not(.self):not(:focus-visible):not([aria-expanded="true"]) .star-name { display:none; }
@@ -61,3 +68,42 @@
 .card-skills span { background:#ffffff0e; border:1px solid #ffffff16; border-radius:99px; padding:.12rem .55rem; }
 .card-profile { min-height:36px; padding:.45rem .85rem; font-size:.85rem; }
 @media(max-width:650px) { .sky-bottom { align-items:flex-end; padding:.8rem; }.sky-key { gap:.32rem; flex-direction:column; align-items:flex-start; border-radius:10px; }.sky-heading p { font-size:.82rem; }.cosmos .mast nav { flex-wrap:wrap; }.observatory { min-height:480px; } }
+#star-stage [hidden], .sky-status [hidden], .layer-menu [hidden] { display:none; }
+.sky-heading { top:18px; }
+.sky-heading h1 { font-size:clamp(1.6rem,3vw,2.7rem); }
+.sky-navigation { position:absolute; top:18px; right:4.5%; z-index:5; display:flex; gap:6px; align-items:start; }
+.sky-navigation select, .sky-navigation summary, .sky-status button { color:var(--ink); background:#171a22; border:1px solid #ffffff25; border-radius:18px; padding:8px 12px; font:inherit; font-size:.86rem; }
+.sky-navigation summary { cursor:pointer; }
+#map-layers { position:relative; }
+.layer-menu { display:grid; gap:12px; position:absolute; top:calc(100% + 6px); right:0; width:min(270px,85vw); background:#181b24f7; border-radius:16px; padding:14px; box-shadow:0 6px 24px #0006; }
+.layer-menu label { font-size:.86rem; }
+.layer-menu select { display:block; width:100%; margin-top:5px; }
+.layer-menu span { font-size:.78rem; }
+.sky-tools #overview,.sky-tools #center { font-size:.8rem; padding:0 10px; white-space:nowrap; }
+.sky-status { color:#d5d9e3; font-size:.84rem; pointer-events:auto; text-shadow:0 1px 5px #000; }
+.sky-status button { display:block; }
+.galaxy-label,.cluster-label,.project-node { position:absolute; left:0; top:0; white-space:nowrap; border-radius:16px; cursor:pointer; }
+.galaxy-label,.cluster-label { line-height:1.15; background:#141820e8; border:1px solid #ffffff26; color:#e7eaf3; padding:4px 10px; font-size:.84rem; }
+.galaxy-label { font-weight:650; z-index:2; }
+.cluster-label { color:hsl(var(--hue) 65% 85%); font-size:.76rem; border-color:hsl(var(--hue) 40% 40% / .65); z-index:1; }
+.project-node { z-index:3; padding:4px 9px; max-width:160px; overflow:hidden; text-overflow:ellipsis; font-size:.8rem; color:#ffdfaa; background:#332819; border:1px solid #af8750; }
+.sky-bottom { justify-content:flex-end; }.sky-status { margin-right:auto; }
+.overlay-active .map-star:not(.highlight):not(:focus-visible):not([aria-expanded=true]) { opacity:.28; }
+.overlay-active .highlight .star-core { outline:2px solid #ffdfa5; outline-offset:3px; }
+.card-relations,.card-projects { display:grid; gap:.45rem; }
+.card-relations:not(:empty),.card-projects:not(:empty) { margin-bottom:.65rem; }
+.card-relations .text-link,.card-projects button { text-align:left; font-size:.8rem; color:#d8e6ff; }
+.dense-overview .map-star { width:14px; height:14px; }
+.dense-overview .map-star:not(.self) { width:12px; height:12px; }
+.dense-overview .map-star:not(.self)::after { width:15px; height:15px; }
+.dense-overview .map-star:not(.self) .star-core { width:3px; height:3px; }
+@media(max-width:650px) {
+  .sky-heading { top:12px; left:12px; }
+  .sky-heading h1 { font-size:1.35rem; }
+  .sky-navigation { top:47px; right:auto; left:12px; }
+  .sky-navigation select,.sky-navigation summary { font-size:.78rem; }
+  .layer-menu { left:auto; right:auto; transform:translateX(-30%); }
+  .sky-bottom { gap:3px; }
+  .galaxy-label { font-size:.73rem; padding:4px 7px; }
+  .sky-status { max-width:100%; }
+}

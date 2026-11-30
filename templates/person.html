@@ -2,12 +2,13 @@
 {% block title %}{{ profile.name }} · Мои кореша{% endblock %}
 {% block content %}
 <a class="crumb" href="{% url 'directory' %}">Каталог участников</a>
-<section class="person-head"><div class="identity"><div class="avatar big" aria-hidden="true">{{ profile.initials }}</div><div><p class="kicker">{{ profile.study_group }}</p>
+<section class="person-head"><div class="identity"><div class="avatar big" aria-hidden="true">{% include "avatar_contents.html" with photo=profile.member.avatar_url %}</div><div><p class="kicker">{{ profile.study_group }}</p>
 <div class="profile-name"><h1>{{ profile.name }}</h1>
 {% with links=profile.social_links %}{% if links %}<div class="profile-links" role="group" aria-label="Ссылки участника">{% for link in links %}<a class="provider-mark mark-{{ link.key }}" href="{{ link.url }}" target="_blank" rel="noopener noreferrer" aria-label="Открыть {{ link.label }}" title="Открыть {{ link.label }}">{% include "provider_mark.html" with key=link.key %}</a>{% endfor %}</div>{% endif %}{% endwith %}
 </div></div></div>
+{% if demo_profile %}<p class="muted">Демопрофиль · навыки и истории проектов вымышлены.</p>{% endif %}
 <div class="tags">{% for skill in profile.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>
-{% include "group_info.html" with group=profile.group_info %}
+{% if profile.is_graduate %}<p class="muted">Выпускник МАИ · {% if profile.graduation_year %}Выпуск {{ profile.graduation_year }}{% else %}Год выпуска не указан{% endif %}</p>{% else %}{% include "group_info.html" with group=profile.group_info %}{% endif %}
 {% if profile.in_project %}<a class="team-badge" href="#profile-projects">В команде проекта</a>{% endif %}
 {% if profile.desired_role %}<p>Желаемая роль — {{ profile.desired_role }}</p>{% endif %}
 {% if profile.opportunity %}<p>Интересует — {{ profile.get_opportunity_display }}</p>{% endif %}

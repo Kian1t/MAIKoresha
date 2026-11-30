@@ -1,40 +1,60 @@
-from functools import wraps
+from functools import partial, wraps
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.cache import get_conditional_response, patch_vary_headers
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.vary import vary_on_headers
 
+from projects.covers import repository_thumbnail
+from projects.forms import OpeningFormSet
+from projects.models import ProjectCover
+from projects.recruitment import attach_project_cards, published_projects
+
+from . import galaxies
 from .forms import ProfileForm, ProjectForm
-from .groups import legacy_map_label, study_course
 from .imported_profile import aggregate_fields
-from .models import Contribution, LinkedAccount, Membership, Profile, Project
+from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
 from .search import published_profiles, search_context
-from projects.forms import OpeningFormSet
-from projects.recruitment import attach_project_cards, recruitment_feed
+from .thumbnails import digest
 
 
-def member_only(view):
-    @never_cache
+def member_only(view=None, *, image=False):
+    if view is None:
+        return partial(member_only, image=image)
     @login_required
     @wraps(view)
     def guarded(request, *args, **kwargs):
         member = Membership.objects.filter(user=request.user, is_active=True).first()
         if member is None:
             return render(request, "entrance.html", {"denied": True}, status=403)
-        return view(request, member, *args, **kwargs)
-    return guarded
+        request.club_member = member
+        response = view(request, member, *args, **kwargs)
+        if image and response.status_code == 200:
+            etag = '"' + kwargs["version"] + '"'
+            response["ETag"] = etag
+            response["Cache-Control"] = "private, no-cache"
+            patch_vary_headers(response, ["Cookie"])
+            return get_conditional_response(request, etag=etag, response=response)
+        return response
+    return guarded if image else never_cache(guarded)
 
 
-def people_view_context(request, member, view, open_search=False):
-    context = search_context(request.GET)
+def people_view_context(request, member, view, open_search=False, *, include_matches=True):
+    context = search_context(request.GET, include_matches=include_matches)
     filters = request.GET.copy()
     filters.pop("search", None)
+    filters.pop("page", None)
+    filters.pop("batch", None)
+    filters.pop("project", None)
     opened = filters.copy()
     opened["search"] = "1"
     search_open = request.GET.get("search") != "0" and (open_search or context["filtered"] or "search" in request.GET)
@@ -51,30 +71,49 @@ def people_view_context(request, member, view, open_search=False):
 @member_only
 @vary_on_headers("X-Requested-With")
 def home(request, member):
-    people = []
-    context = people_view_context(request, member, "home")
-    profiles = [row["person"] for row in context["matches"]]
-    if not any(profile.member_id == member.pk for profile in profiles):
-        own = published_profiles().filter(member=member).first()
-        if own:
-            profiles.append(own)
-    projects = attach_project_cards(profiles, member)
-    for profile in profiles:
-        people.append({
-            "name": profile.name, "group": " ".join(profile.study_group.split()),
-            "group_label": profile.group_info.map_label if profile.group_info else legacy_map_label(profile.study_group),
-            "year": study_course(profile.study_group, profile.study_year), "self": profile.member_id == member.pk,
-            "projects": [p.pk for p in profile.preview_projects],
-            "skills": [skill.name for skill in profile.skills.all()],
-            "url": reverse("person", args=[profile.pk]),
-        })
-    if not any(person["self"] for person in people):
-        people.append({"name": "Мой профиль", "group": "", "year": None, "skills": [], "self": True, "url": reverse("edit_profile")})
-    context.update(people=people, project_cards=projects)
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+    fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    context = people_view_context(request, member, "home", include_matches=fragment)
+    if fragment:
+        context["people"] = [galaxies.star(row["person"], member) for row in context["matches"]] if context["filtered"] else []
         return render(request, "star_results.html", context)
-    context.update(recruitment_feed(member))
+    sky = galaxies.first_sky(member)
+    context.update(sky=sky, has_profile=any(p["self"] for p in sky["people"]), defer_catalog=True)
     return render(request, "star_map.html", context)
+
+
+@member_only
+def star_page(request, member):
+    after = request.GET.get("after", "0")
+    if not after.isascii() or not after.isdecimal() or len(after) > 18:
+        return HttpResponseBadRequest()
+    if "project" in request.GET:
+        project = get_object_or_404(published_projects(), pk=positive_id(request.GET["project"]))
+        query = galaxies.team([project])
+    elif "region" in request.GET:
+        query = galaxies.cohort_profiles(request.GET["region"])
+    else:
+        return HttpResponseBadRequest()
+    return JsonResponse(galaxies.page(query, member, int(after)))
+
+
+def positive_id(value):
+    return int(value) if value.isascii() and value.isdecimal() and len(value) <= 18 else 0
+
+
+@member_only
+def map_projects(request, member):
+    return JsonResponse({"projects": list(galaxies.project_index())})
+
+
+@member_only
+def star_card(request, member, pk):
+    profile = get_object_or_404(published_profiles(), pk=pk)
+    projects = attach_project_cards([profile], member)
+    return JsonResponse({
+        "projects": [{"id": project.pk, "title": project.title} for project in projects],
+        "html": render_to_string("star_projects.html", {"projects": profile.preview_projects}, request=request),
+        **galaxies.relationships(Profile.objects.filter(member=member).first(), profile),
+    })
 
 
 @member_only
@@ -84,7 +123,6 @@ def directory(request, member, open_search=False):
     attach_project_cards((row["person"] for row in context["matches"]), member)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return render(request, "directory_results.html", context)
-    context.update(recruitment_feed(member))
     return render(request, "directory.html", context)
 
 
@@ -94,7 +132,8 @@ def person(request, member, pk):
     attach_project_cards([profile], member)
     credits = {credit.project_id: credit for credit in profile.contributions.all()}
     works = [(project, credits.get(project.pk)) for project in profile.preview_projects]
-    return render(request, "person.html", {"profile": profile, "works": works})
+    demo_profile = settings.DEMO_MODE and profile.member.user.username.startswith("demo-")
+    return render(request, "person.html", {"profile": profile, "works": works, "demo_profile": demo_profile})
 
 
 @member_only
@@ -105,7 +144,7 @@ def edit_profile(request, member):
                        member=member, import_source=request.GET.get("source"))
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
-            fields = ("name", "study_group", "desired_role", "opportunity", "github_url", "hh_url", "telegram_username")
+            fields = ("name", "study_group", "study_year", "is_graduate", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "hh_url", "telegram_username")
             saved, _ = Profile.objects.update_or_create(
                 member=member, defaults={field: form.cleaned_data[field] for field in fields if field in form.cleaned_data},
             )
@@ -135,6 +174,7 @@ def edit_profile(request, member):
         "form": form, "title": "Настройки профиля", "profile": profile, "connections": connections, "account_tab": "profile",
         "editor_fields": [field for field in form if field.name not in form.link_fields.values()],
         "imported_fields": aggregate_fields(form.linked_accounts.values()),
+        "avatar_member": member, "has_uploaded_avatar": UploadedAvatar.objects.filter(member=member).exists(),
         "intro": "По этим данным участники клуба смогут найти вас в каталоге.",
         "cancel_url": reverse("account_settings"),
     })
@@ -154,7 +194,7 @@ def edit_project(request, member, pk=None):
     initial = {}
     if project:
         initial["contribution"] = project.contributions.filter(profile=profile).values_list("text", flat=True).first() or ""
-    form = ProjectForm(request.POST if request.method == "POST" else None, instance=project, initial=initial)
+    form = ProjectForm(request.POST if request.method == "POST" else None, request.FILES or None, instance=project, initial=initial)
     # Older clients can still save the project without changing its recruitment.
     roles_submitted = request.method == "POST" and any(name.startswith("openings-") for name in request.POST)
     openings = OpeningFormSet(request.POST if roles_submitted else None, instance=form.instance, prefix="openings")
@@ -163,12 +203,19 @@ def edit_project(request, member, pk=None):
             saved = form.save(commit=False)
             saved.owner = profile
             saved.save()
+            image = form.cleaned_data["cover_file"]
+            if image:
+                ProjectCover.objects.update_or_create(project=saved, defaults={"image": image, "digest": digest(image)})
+            elif form.cleaned_data.get("remove_cover"):
+                ProjectCover.objects.filter(project=saved).delete()
             if "technologies" in request.POST or "technologies_present" in request.POST:
                 saved.technologies.set(form.cleaned_data["technologies"])
             if roles_submitted:
                 openings.instance = saved
                 openings.save()
             Contribution.objects.update_or_create(project=saved, profile=profile, defaults={"text": form.cleaned_data["contribution"]})
+        if saved.repository and not image and (form.cleaned_data.get("remove_cover") or not hasattr(saved, "cover")):
+            repository_thumbnail(saved.repository)
         if in_projects:
             return redirect("projects:detail", pk=saved.pk)
         return redirect("person", pk=profile.pk)

@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% load static %}
 {% block head %}
-<link rel="stylesheet" href="{% static 'people.css' %}?v=scroll-frame">
+<link rel="stylesheet" href="{% static 'people.css' %}?v=all-members">
 {% block people_assets %}{% endblock %}
-<script defer src="{% static 'people-search.js' %}"></script>
+<script defer src="{% static 'people-search.js' %}?v=galaxies"></script>
 {% endblock %}
 {% block content %}
-<div id="team-feed" data-url="{% url 'projects:notices' %}">{% include "projects/notices.html" %}</div>
 <div class="people-layout">
   {% block people_content %}{% endblock %}
   {% include "people_search.html" %}
 </div>
+<button id="retry-people" class="button outline" hidden>Повторить загрузку участников</button>
 {% block people_data %}{% endblock %}
 {% endblock %}

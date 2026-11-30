@@ -1,3 +1,6 @@
-<details class="project-peek feed-notice"><summary><strong>{{ project.owner.name }}</strong> ищет в команду · {{ role.role }}</summary>
+<details class="project-peek feed-notice"><summary>
+  <span class="notice-author">{{ project.owner.name }} ищет в команду</span>
+  <strong>{{ role.role }}</strong><span class="notice-project">{{ project.title }}</span>
+</summary>
   {% include "projects/compact_card.html" with notice_role=role %}
 </details>

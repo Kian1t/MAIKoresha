@@ -1,0 +1,13 @@
+<details class="notification-bell" id="notification-bell" data-url="{% url 'projects:notices' %}">
+  <summary class="search-trigger liquid" title="Уведомления" aria-controls="team-feed">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M18 9a6 6 0 0 0-12 0c0 3.2-.7 5-2 6.7a.8.8 0 0 0 .7 1.3h14.6a.8.8 0 0 0 .7-1.3c-1.3-1.7-2-3.5-2-6.7Z"/><path d="M9.8 20a2.5 2.5 0 0 0 4.4 0"/>
+    </svg>
+    <span class="visually-hidden">Уведомления</span>
+    <span class="notification-badge"{% if not unread %} hidden{% endif %}><span class="visually-hidden">Новых уведомлений: </span><span data-count>{{ unread }}</span></span>
+  </summary>
+  <section id="team-feed" class="notification-panel liquid" aria-labelledby="notification-title">
+    <div class="notification-heading"><h2 id="notification-title">Уведомления</h2><a href="{% url 'account_settings' %}#team-alerts">Настроить</a></div>
+    {% if deferred %}<div class="notification-list" data-deferred data-unread="{{ unread }}"><a href="{% url 'projects:notices' %}">Открыть уведомления</a></div>{% else %}{% include "projects/notices.html" %}{% endif %}
+  </section>
+</details>

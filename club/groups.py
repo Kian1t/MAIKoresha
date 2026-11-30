@@ -53,3 +53,12 @@ def study_course(group, year):
         return year
     match = re.search(r"\b([1-6])(?:-й)?\s*курс\b|\bкурс\s*([1-6])\b", group, re.I)
     return int(match.group(1) or match.group(2)) if match else None
+
+
+def cohort(group, course, graduate, year):
+    if graduate:
+        return f"alumni:{year or ''}"
+    number = study_course(group, course)
+    # Legacy profiles sometimes contain just a course in the group field.
+    label = "" if not group or ("курс" in group.casefold() and not legacy_map_label(group)) else group
+    return f"{number or 'unknown'}:{label}"

@@ -7,7 +7,7 @@ from django.db.backends.signals import connection_created
 from django.db.models import CharField, TextField, Transform
 
 from .experience import month_index, total_months
-from .groups import study_course
+from .groups import cohort, study_course
 
 
 @register(Tags.security, deploy=True)
@@ -37,6 +37,7 @@ class WorkMonths:
 def register_search_functions(sender, connection, **kwargs):
     if connection.vendor == "sqlite":
         connection.connection.create_function("club_casefold", 1, str.casefold, deterministic=True)
+        connection.connection.create_function("club_map_cohort", 4, cohort, deterministic=True)
         connection.connection.create_aggregate("club_work_months", 2, WorkMonths)
         connection.connection.create_function("club_study_course", 2, study_course, deterministic=True)
 

@@ -1,11 +1,14 @@
-{% if team_notices %}
-<section class="recruitment-feed" aria-label="Уведомления о наборе в команды">
-  <div class="feed-heading"><span>Набор в команды</span><a href="{% url 'account_settings' %}#team-alerts">Настроить</a></div>
-  <div class="feed-items">
-    {% include "projects/notice.html" with project=team_notices.0.0 role=team_notices.0.1 %}
-    {% if team_notices|length > 1 %}<details class="more-notices"><summary>Ещё {{ team_notices|length|add:"-1" }}</summary><div>
-      {% for project,role in team_notices|slice:"1:" %}{% include "projects/notice.html" %}{% endfor %}
-      {% if has_more_notices %}<a class="text-link" href="{% url 'projects:index' %}?recruiting=1">Все проекты с набором</a>{% endif %}
-    </div></details>{% endif %}
-  </div>
-</section>{% endif %}
+<div class="notification-list" data-unread="{{ unread }}">
+  {% if team_notices %}
+    {% for project,role in team_notices %}{% include "projects/notice.html" %}{% endfor %}
+    {% if has_more_notices %}<a class="text-link notification-more" href="{% url 'projects:index' %}?recruiting=1">Все проекты с набором</a>{% endif %}
+    {% if unread %}<form method="post" action="{% url 'projects:notices' %}">{% csrf_token %}
+      <input type="hidden" name="through" value="{{ latest_opening }}">
+      <noscript><button class="button outline">Отметить как прочитанные</button></noscript>
+    </form>{% endif %}
+  {% elif member.project_alerts == "off" %}
+    <p class="notification-empty">Уведомления о наборе выключены.</p>
+  {% else %}
+    <p class="notification-empty">Пока нет объявлений о наборе по вашим настройкам.</p>
+  {% endif %}
+</div>

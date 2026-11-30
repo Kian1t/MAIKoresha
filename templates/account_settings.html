@@ -6,7 +6,7 @@
 <div class="actions"><a class="button" href="{% url 'edit_profile' %}?section=settings">Заполнить профиль</a></div></section>{% endif %}
 <section class="work liquid" id="team-alerts"><h2>Уведомления о проектах</h2>
 <form method="post" action="{% url 'project_alerts' %}">{% csrf_token %}
-<div class="field"><label for="project-alerts">Что показывать на главной</label>
+<div class="field"><label for="project-alerts">О каком наборе уведомлять</label>
 <select name="project_alerts" id="project-alerts">{% for value,label in alert_choices %}<option value="{{ value }}"{% if member.project_alerts == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
 <button class="button outline" type="submit">Сохранить настройки</button></form></section>
 <section class="work liquid"><h2>Почта для входа</h2><dl class="email-list"><dt>Институтская</dt><dd>{{ emails.mai|default:"Пока не привязана" }}</dd>

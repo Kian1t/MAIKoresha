@@ -2,7 +2,9 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.urls import reverse
 from django.utils.functional import cached_property
 from .groups import parse_group
 
@@ -30,13 +32,44 @@ class Membership(models.Model):
     show_github = models.BooleanField("Показывать GitHub", default=True)
     show_hh = models.BooleanField("Показывать hh.ru", default=True)
     show_telegram = models.BooleanField("Показывать Telegram", default=False)
+    avatar_revision = models.PositiveBigIntegerField(default=0, editable=False)
+    avatar_source = models.CharField("Источник фото", max_length=10, default="auto", choices=[
+        ("auto", "Автоматически"), ("upload", "Своё фото"), ("initials", "Инициалы"),
+        ("github", "GitHub"), ("telegram", "Telegram"), ("hh", "hh.ru"),
+    ])
+
+    @cached_property
+    def avatar_url(self):
+        if self.avatar_source == "upload":
+            return reverse("uploaded_avatar", args=[self.pk])
+        if self.avatar_source == "initials":
+            return ""
+        for account in sorted(self.linked_accounts.all(), key=lambda item: item.pk):
+            eligible = self.avatar_source == account.provider or (
+                self.avatar_source == "auto" and (account.provider != "hh" or account.url)
+            )
+            if eligible and account.photo:
+                return account.photo
+        return ""
+
+    @cached_property
+    def thumbnail_key(self):
+        from .thumbnails import digest
+        if self.avatar_url:
+            return digest(f"avatar:{self.pk}:{self.avatar_revision}:{self.avatar_url}")
+        return ""
+
+    @property
+    def thumbnail_url(self):
+        return reverse("avatar_thumbnail", args=[self.pk, self.thumbnail_key]) if self.thumbnail_key else ""
 
     class ProjectAlerts(models.TextChoices):
         ALL = "all", "Весь набор в команды"
         MATCH = "match", "Только по навыкам моего профиля"
         OFF = "off", "Не показывать"
 
-    project_alerts = models.CharField("Объявления на главной", max_length=8, choices=ProjectAlerts.choices, default=ProjectAlerts.ALL)
+    project_alerts = models.CharField("Уведомления о наборе", max_length=8, choices=ProjectAlerts.choices, default=ProjectAlerts.ALL)
+    last_seen_opening_id = models.PositiveBigIntegerField(default=0, editable=False)
 
     def __str__(self):
         return str(self.user)
@@ -55,6 +88,17 @@ class VerifiedEmail(models.Model):
         constraints = [models.UniqueConstraint(fields=["member", "kind"], name="one_verified_email_per_kind")]
         verbose_name = "подтверждённая почта"
         verbose_name_plural = "подтверждённые адреса"
+
+
+class UploadedAvatar(models.Model):
+    member = models.OneToOneField(Membership, primary_key=True, on_delete=models.CASCADE)
+    image = models.BinaryField()
+
+
+class CachedThumbnail(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    image = models.BinaryField(default=bytes)
+    retry_at = models.DateTimeField(null=True)
 
 
 class EmailCode(models.Model):
@@ -87,6 +131,12 @@ class LinkedAccount(models.Model):
     url = models.URLField(blank=True)
     details = models.JSONField(default=dict, blank=True)
 
+    @property
+    def photo(self):
+        from .providers import photo_url
+        value = self.photo_value if hasattr(self, "photo_value") else self.details.get("photo")
+        return photo_url(value)
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["provider", "external_id"], name="unique_provider_identity"),
@@ -114,7 +164,11 @@ class Profile(models.Model):
     OPPORTUNITIES = [("internship", "Стажировка"), ("job", "Работа"), ("project", "Проект")]
     member = models.OneToOneField(Membership, on_delete=models.CASCADE)
     name = models.CharField("Имя и фамилия", max_length=100)
-    study_group = models.CharField("Группа или курс", max_length=64)
+    study_group = models.CharField("Группа или курс", max_length=64, blank=True)
+    is_graduate = models.BooleanField("Я выпускник МАИ", default=False)
+    graduation_year = models.PositiveSmallIntegerField("Год выпуска", blank=True, null=True,
+        validators=[MinValueValidator(1930), MaxValueValidator(2100)])
+    map_photo = models.BooleanField("Показывать фото на карте при приближении", default=False)
     study_year = models.PositiveSmallIntegerField("Курс", choices=[(n, str(n)) for n in range(1, 7)], null=True, blank=True)
     desired_role = models.CharField("Желаемая роль", max_length=120, blank=True)
     opportunity = models.CharField("Что ищу сейчас", max_length=12, choices=OPPORTUNITIES, blank=True)
@@ -174,6 +228,23 @@ class Project(models.Model):
     description = models.TextField("Что получилось", max_length=1200)
     technologies = models.ManyToManyField(Skill, verbose_name="Стек проекта", related_name="projects_using", blank=True)
     result_url = models.URLField("Ссылка на работу", max_length=500, blank=True)
+    repository_url = models.URLField("Ссылка на репозиторий", max_length=500, blank=True)
+
+    @cached_property
+    def repository(self):
+        from projects.covers import repository_url
+        return repository_url(self.repository_url or self.result_url)
+
+    @property
+    def cover_url(self):
+        from .thumbnails import digest
+        if hasattr(self, "cover"):
+            version = self.cover.digest
+        elif self.repository:
+            version = digest(self.repository)
+        else:
+            return ""
+        return reverse("projects:cover", args=[self.pk, version])
 
     class Meta:
         verbose_name = "проект"

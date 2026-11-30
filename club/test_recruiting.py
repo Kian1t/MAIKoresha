@@ -37,7 +37,7 @@ class RecruitingTests(TestCase):
         for route in ("home", "map_results", "directory"):
             for params, expected in [(query, [self.profile]), ({**query, "q": "Борис"}, [])]:
                 with self.subTest(route=route, params=params):
-                    page = self.client.get(reverse(route), params)
+                    page = self.client.get(reverse(route), params, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
                     self.assertEqual([row["person"] for row in page.context["matches"]], expected)
         self.member.is_active = False
         self.member.save()
@@ -50,7 +50,8 @@ class RecruitingTests(TestCase):
         for route in ("directory", "home"):
             page = self.client.get(reverse(route), query)
             self.assertFalse(page.context["search_open"])
-            self.assertEqual([row["person"] for row in page.context["matches"]], [self.profile])
+            result = self.client.get(reverse(route), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+            self.assertEqual([row["person"] for row in result.context["matches"]], [self.profile])
             self.assertEqual(page.context["open_search_url"], reverse(route, query={**query, "search": "1"}))
             for other in ("home", "directory"):
                 self.assertContains(page, f'href="{reverse(other, query=query).replace("&", "&amp;")}"')
@@ -72,7 +73,7 @@ class RecruitingTests(TestCase):
         query = {"group": "м8о · 2 курс", "year": "2", "experience": "junior", "skill": "sql"}
         for route in ("find_people", "home", "map_results", "directory"):
             for filters, expected in [(query, [self.profile]), ({**query, "group": "8"}, []), ({**query, "year": "1"}, [])]:
-                result = self.client.get(reverse(route), filters)
+                result = self.client.get(reverse(route), filters, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
                 self.assertEqual([r["person"] for r in result.context["matches"]], expected)
         self.profile.study_year = 3
         self.profile.save()

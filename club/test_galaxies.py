@@ -1,0 +1,68 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from projects.models import TeamOpening
+from .galaxies import BATCH
+from .models import Contribution, Membership, Profile, Project, Skill
+
+
+class GalaxyMapTests(TestCase):
+    def person(self, name, group="", **fields):
+        user = get_user_model().objects.create_user(name)
+        member = Membership.objects.create(user=user, is_active=True)
+        return Profile.objects.create(member=member, name=name, study_group=group, **fields)
+
+    def test_nearest_then_cursor_and_missing_cohorts(self):
+        for i in range(BATCH + 5):
+            self.person(f"alum-{i}", is_graduate=True, graduation_year=2025)
+        viewer = self.person("Graduate viewer", is_graduate=True, graduation_year=2025)
+        unknown = self.person("Unknown course")
+        undated = self.person("Unknown year", is_graduate=True)
+        self.client.force_login(viewer.member.user)
+        sky = self.client.get(reverse("home")).context["sky"]
+        self.assertIn(viewer.pk, [p["id"] for p in sky["people"]])
+        self.assertEqual(len(sky["people"]), BATCH + 1)
+        self.assertEqual({p["region"] for p in sky["people"]}, {"alumni:2025"})
+        groups = {c["id"]: c for g in sky["galaxies"] for c in g["clusters"]}
+        self.assertEqual(groups["alumni:"]["label"], "Год выпуска не указан")
+        self.assertIn("unknown:", groups)
+        next_page = self.client.get(reverse("star_page"), {"region": sky["nearest"], "after": sky["after"]}).json()
+        self.assertIsNone(next_page["after"])
+        self.assertEqual(len({p["id"] for p in sky["people"] + next_page["people"]}), BATCH + 6)
+        for profile in (unknown, undated):
+            self.client.force_login(profile.member.user)
+            first = self.client.get(reverse("home")).context["sky"]
+            self.assertIsNone(first["nearest"])
+            self.assertEqual([p["id"] for p in first["people"]], [profile.pk])
+
+    def test_graduation_moves_existing_star_and_keeps_cross_course_team(self):
+        owner = self.person("Lead", "М8О-401Б-22")
+        web = self.person("Web", "М8О-101Б-26")
+        data = self.person("Data", "М8О-202Б-25", opportunity="project")
+        project = Project.objects.create(owner=owner, title="Атлас")
+        for p in (web, data):
+            Contribution.objects.create(profile=p, project=project, text="Участник")
+        TeamOpening.objects.create(project=project, role="Designer")
+        self.client.force_login(owner.member.user)
+        self.client.post(reverse("edit_profile"), {"name": owner.name, "study_group": owner.study_group,
+            "is_graduate": "on", "graduation_year": "2026", "skills": [Skill.objects.first().pk]})
+        owner.refresh_from_db()
+        self.assertTrue(owner.is_graduate)
+        sky = self.client.get(reverse("home")).context["sky"]
+        self.assertEqual(sky["nearest"], "alumni:2026")
+        self.assertEqual([p["id"] for p in sky["people"]], [owner.pk])
+        roles = self.client.get(reverse("star_page"), {"project": project.pk}).json()["people"]
+        self.assertEqual({p["region"].split(":")[0] for p in roles}, {"alumni", "1", "2"})
+        self.assertEqual([p["id"] for p in roles if p["available"]], [data.pk])
+        self.assertTrue(self.client.get(reverse("map_projects")).json()["projects"][0]["recruiting"])
+        card = self.client.get(reverse("star_card", args=[web.pk])).json()
+        self.assertEqual(card["shared"], [{"id": project.pk, "title": project.title}])
+        self.assertEqual(card["coauthors"], [{"id": data.pk, "name": data.name}])
+        web.member.is_active = False
+        web.member.save()
+        self.assertEqual(self.client.get(reverse("star_card", args=[web.pk])).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("star_page"), {"project": project.pk}), '"name": "Web"')
+        self.client.logout()
+        for route, args in [("map_projects", []), ("star_page", []), ("star_card", [owner.pk])]:
+            self.assertEqual(self.client.get(reverse(route, args=args)).status_code, 302)

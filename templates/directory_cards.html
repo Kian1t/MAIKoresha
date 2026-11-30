@@ -1,6 +1,6 @@
 <div class="cards people-grid">{% for result in matches %}{% with profile=result.person %}
-<article class="person-card">
-  <div class="id-row"><div class="avatar {% cycle '' 'clay' 'pine' %}" aria-hidden="true">{{ profile.initials }}</div>
+<article class="person-card" data-person="{{ profile.pk }}">
+  <div class="id-row"><div class="avatar {% cycle '' 'clay' 'pine' %}" aria-hidden="true">{% include "avatar_contents.html" with photo=profile.member.thumbnail_url %}</div>
   <div><h3><a href="{% url 'person' profile.pk %}">{{ profile.name }}</a></h3><p class="muted">{{ profile.study_group }}</p></div></div>
   {% if profile.desired_role or profile.opportunity %}<p class="card-experience">{{ profile.desired_role }}{% if profile.desired_role and profile.opportunity %} · {% endif %}{{ profile.get_opportunity_display }}</p>{% endif %}
   {% if result.job %}<p class="card-experience">{{ result.job.role }} · {{ result.job.organization }} · {{ result.months }} мес.</p>{% endif %}

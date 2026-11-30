@@ -15,7 +15,7 @@ from django.utils import timezone
 from projects.models import TeamOpening
 from .email_codes import LIFETIME, deliver_next
 from .models import EmailCode, MailDelivery, Membership, PilotInvitation, Profile, Project
-from .search import PAGE_SIZE
+from .galaxies import BATCH
 
 
 @override_settings(QUEUE_EMAIL=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -82,17 +82,27 @@ class MapPageTests(TestCase):
             self.client.get(reverse("home"))
         self.add_profiles(12, 125)
         with CaptureQueriesContext(connection) as large:
-            page = self.client.get(reverse("home"))
+            page = self.client.get(reverse("home"), {"page": 4})
         self.assertEqual(len(small), len(large))
         self.assertLessEqual(len(large), 20)
-        self.assertEqual(len(page.context["people"]), PAGE_SIZE)
-        self.assertEqual(page.context["page"].paginator.count, 125)
-        self.assertContains(page, 'aria-label="Следующая страница"')
-        next_page = self.client.get(reverse("directory"), {"page": 2})
-        self.assertEqual(next_page.context["matches"][0]["person"].name, f"Member {PAGE_SIZE:03}")
+        sky = page.context["sky"]
+        self.assertEqual(len(sky["people"]), BATCH)
+        self.assertEqual(sky["galaxies"][0]["clusters"][0]["count"], 125)
+        self.assertNotContains(page, 'aria-label="Страницы участников"')
+        self.assertNotIn("page=", page.context["people_query"])
+        self.assertNotContains(page, 'Member 124')
+        self.assertIsNotNone(sky["after"])
         for view in ("home", "directory"):
+            names = []
+            batch = 1
+            while batch:
+                fragment = self.client.get(reverse(view), {"batch": batch}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+                names.extend(row["person"].name for row in fragment.context["matches"])
+                next_batch = re.search(rb'data-next-batch="(\d+)"', fragment.content)
+                batch = int(next_batch[1]) if next_batch else None
+            self.assertEqual(names, [f"Member {n:03}" for n in range(125)])
             result = self.client.get(reverse(view), {"q": "member 124"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
             self.assertEqual([r["person"].name for r in result.context["matches"]], ["Member 124"])
             if view == "home":
-                self.assertContains(result, 'id="map-people"')
-                self.assertEqual({p["name"] for p in result.context["people"]}, {"Member 000", "Member 124"})
+                self.assertContains(result, 'id="map-matches"')
+                self.assertEqual({p["name"] for p in result.context["people"]}, {"Member 124"})
