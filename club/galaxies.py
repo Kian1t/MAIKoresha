@@ -1,6 +1,7 @@
 """Lightweight topology and keyset pages for the club map."""
 from collections import defaultdict
-from math import ceil, sqrt
+from math import ceil, cos, sin, sqrt, hypot
+from random import Random
 
 from django.db.models import CharField, Count, Exists, Func, OuterRef, Prefetch, Q
 from django.db.models.fields.json import KT
@@ -64,37 +65,59 @@ def topology():
     for key, count in sorted(counts.items()):
         galaxy, raw = key.split(":", 1)
         if galaxy == "alumni":
-            label = raw or "Год выпуска не указан"
+            label = f"Выпускник {raw}" if raw else "Год выпуска не указан"
         else:
             info = parse_group(raw)
             label = info.map_label if info else legacy_map_label(raw) or raw or "Группа не указана"
-        galaxies.setdefault(galaxy, []).append(dict(id=key, label=label, full=raw or label, count=count,
+        galaxies.setdefault(galaxy, []).append(dict(id=key, label=label, full=label if galaxy == "alumni" else raw or label, count=count,
                                                     r=ceil(54 + 36 * sqrt(count))))
     order = sorted(galaxies, key=lambda g: int(g) if g.isdigit() else 8 if g == "unknown" else 9)
     boxes = []
-    for key in order:
+    placed = []
+    for i, key in enumerate(order):
         clusters = galaxies[key]
-        columns = max(1, ceil(sqrt(len(clusters))))
-        cell = 2 * max((c["r"] for c in clusters), default=70) + 32
-        width = columns * cell + 100
-        height = max(1, ceil(len(clusters) / columns)) * cell + 118
+        rng = Random("club-sky:" + key)
+        local = []
+        for j, cluster in enumerate(clusters):
+            # A compact, irregular cloud. The small overlap softens its edges.
+            angle = j * 2.39996323 + rng.uniform(-.35, .35)
+            distance = 0 if not local else cluster["r"]
+            x, y = distance * cos(angle), distance * sin(angle)
+            while any(hypot(x - c["x"], y - c["y"]) < .82 * (cluster["r"] + c["r"]) for c in local):
+                distance += 14
+                x, y = distance * cos(angle), distance * sin(angle)
+            cluster.update(x=x, y=y, stretch=rng.uniform(.8, 1.18), tilt=rng.uniform(-.6, .6))
+            local.append(cluster)
+        # Keep the first two courses beside each other, with interleaved outskirts.
+        direction = 0 if i == 1 else (i - 1) * 2.15
+        dx = dy = 0
+        if placed:
+            anchor = max(placed, key=lambda c: c["x"] * cos(direction) + c["y"] * sin(direction) + c["r"])
+            first = clusters[0] if clusters else {"r": 90}
+            distance = .82 * (anchor["r"] + first["r"])
+            dx, dy = anchor["x"] + distance * cos(direction), anchor["y"] + distance * sin(direction)
+            while any(hypot(c["x"] + dx - other["x"], c["y"] + dy - other["y"]) <
+                      .68 * (c["r"] + other["r"]) for c in clusters for other in placed):
+                distance += 16
+                dx, dy = anchor["x"] + distance * cos(direction), anchor["y"] + distance * sin(direction)
+        for cluster in clusters:
+            cluster["x"] += dx
+            cluster["y"] += dy
+        placed.extend(clusters or [{"x": dx, "y": dy, "r": 90}])
+        left = min((c["x"] - c["r"] * 1.3 for c in clusters), default=dx - 90)
+        top = min((c["y"] - c["r"] * 1.3 for c in clusters), default=dy - 90) - 25
+        right = max((c["x"] + c["r"] * 1.3 for c in clusters), default=dx + 90)
+        bottom = max((c["y"] + c["r"] * 1.3 for c in clusters), default=dy + 90)
         label = "Выпускники" if key == "alumni" else "Курс не указан" if key == "unknown" else f"{key} курс"
-        boxes.append(dict(id=key, label=label, w=width, h=height, clusters=clusters))
-        for i, cluster in enumerate(clusters):
-            cluster.update(x=50 + (i % columns + .5) * cell, y=80 + (i // columns + .5) * cell)
-    # Pack fixed-size territories before the first star is sent.
-    columns = ceil(sqrt(len(boxes)))
-    y = 0
-    for start in range(0, len(boxes), columns):
-        row = boxes[start:start + columns]
-        x = 0
-        for box in row:
-            box.update(x=x, y=y)
-            for cluster in box["clusters"]:
-                cluster["x"] += x
-                cluster["y"] += y
-            x += box["w"] + 95
-        y += max(box["h"] for box in row) + 95
+        boxes.append(dict(id=key, label=label, x=left, y=top, w=right-left, h=bottom-top, clusters=clusters))
+    left = min(g["x"] for g in boxes)
+    top = min(g["y"] for g in boxes)
+    for box in boxes:
+        box["x"] -= left
+        box["y"] -= top
+        for cluster in box["clusters"]:
+            cluster["x"] -= left
+            cluster["y"] -= top
     return boxes
 
 
@@ -119,8 +142,10 @@ def works(profile):
 
 
 def relationships(viewer, selected):
-    if not viewer or viewer.pk == selected.pk:
-        return {}
+    if not viewer:
+        return {"message": "Заполните свой профиль, чтобы увидеть общие проекты и соавторов.", "needs_profile": True}
+    if viewer.pk == selected.pk:
+        return {"message": "Это ваша звезда. Выберите другого участника, чтобы посмотреть общие связи."}
     mine, theirs = works(viewer), works(selected)
     common = list(theirs.filter(pk__in=mine.values("pk")).order_by("title").values("id", "title")[:8])
     mutual = team(mine).filter(pk__in=team(theirs).values("pk")).exclude(pk__in=[viewer.pk, selected.pk])
@@ -130,4 +155,6 @@ def relationships(viewer, selected):
 def project_index():
     return published_projects().annotate(recruiting=Exists(
         TeamOpening.objects.filter(project=OuterRef("pk"), closed=False)
-    )).order_by("title", "pk").values("id", "title", "owner_id", "recruiting")
+    ), region=Func("owner__study_group", "owner__study_year", "owner__is_graduate", "owner__graduation_year",
+                   function="club_map_cohort", output_field=CharField())
+    ).order_by("title", "pk").values("id", "title", "owner_id", "region", "recruiting")

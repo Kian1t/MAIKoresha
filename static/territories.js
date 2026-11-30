@@ -9,8 +9,9 @@ function buildTerritories(groups) {
     group.border = new Map();
     if (!group.group) continue;
     const {x, y} = group.hub;
-    const radius = Math.max(85, ...group.members.map(n => Math.hypot(n.x - x, n.y - y))) + 75;
-    const reach = radius + 40;
+    const radius = group.radius ?? Math.max(85, ...group.members.map(n => Math.hypot(n.x - x, n.y - y))) + 75;
+    const stretch = group.stretch || 1, tilt = group.tilt || 0;
+    const reach = radius * Math.max(1, stretch) + 40;
     group.radius = radius;
     for (let row = Math.floor((y - reach) / (3 * unitY)); row <= (y + reach) / (3 * unitY); row++) {
       const left = (x - reach) / (2 * unitX) - row / 2;
@@ -20,7 +21,9 @@ function buildTerritories(groups) {
         const px = i * unitX, py = j * unitY;
         const dx = px - x + 17 * Math.sin(py / 48) + 11 * Math.cos((px + py) / 33);
         const dy = py - y + 19 * Math.sin(px / 63) + 9 * Math.sin((px - py) / 29);
-        const score = (dx * dx + dy * dy) / (radius * radius);
+        const rx = (dx * Math.cos(tilt) + dy * Math.sin(tilt)) / stretch;
+        const ry = -dx * Math.sin(tilt) + dy * Math.cos(tilt);
+        const score = (rx * rx + ry * ry) / (radius * radius);
         if (score > 1) continue;
         const key = i + "," + j;
         if (!cells.has(key) || score < cells.get(key).score) cells.set(key, {i, j, group, score});
@@ -74,13 +77,13 @@ function paintTerritories(ctx, groups, cameraX, cameraY, scale) {
   ctx.scale(scale, scale);
   ctx.lineJoin = "round";
   for (const group of groups) {
-    if (group.hub.el.hidden || !group.group) continue;
+    if (group.visible === false || !group.group) continue;
     const {x, y} = group.hub;
     const hue = group.hue, radius = group.radius;
     const wash = ctx.createRadialGradient(x - radius * .24, y - radius * .38, 0, x, y, radius * 1.1);
-    wash.addColorStop(0, `hsla(${hue},57%,48%,.27)`);
-    wash.addColorStop(.72, `hsla(${hue},57%,34%,.18)`);
-    wash.addColorStop(1, `hsla(${hue},64%,52%,.32)`);
+    wash.addColorStop(0, `hsla(${hue},57%,48%,.07)`);
+    wash.addColorStop(.72, `hsla(${hue},57%,34%,.04)`);
+    wash.addColorStop(1, `hsla(${hue},64%,52%,.15)`);
     ctx.fillStyle = wash;
     ctx.fill(group.area);
     ctx.save();

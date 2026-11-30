@@ -8,15 +8,22 @@
   const galaxies = new Map(sky.galaxies.map(g => [g.id, g]));
   const jump = document.getElementById("galaxy-jump");
   const picker = document.getElementById("project-jump");
-  const opportunities = document.getElementById("map-openings");
+  const modePicker = document.getElementById("map-mode");
+  const modeBadge = document.getElementById("active-mode-label");
+  const searchPanel = document.getElementById("map-search");
+  const matchCount = document.getElementById("match-count");
   const notice = document.getElementById("region-status");
   const card = createStarCard(stage, chooseProject);
   const camera = {x: 0, y: 0, k: 1};
   const bounds = {w: Math.max(...sky.galaxies.map(g => g.x + g.w)), h: Math.max(...sky.galaxies.map(g => g.y + g.h))};
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
   let w, h, fit, self, frame, selectedProject = "", team = new Set(), filtered = false;
-  let index, indexRequest, recruiting = new Set(), gestureEnded = 0;
-  let mode = "overview";
+  let index, indexRequest, gestureEnded = 0, animation;
+  let overlay = "overview", filterText = "", filterStatus = "";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const openings = new Map();
+  const mast = document.querySelector(".mast");
+  let headerHeight = mast.getBoundingClientRect().height;
   const locationProject = new URL(location.href).searchParams.get("project");
 
   function button(className, text) {
@@ -37,18 +44,20 @@
     return x > -margin && x < w + margin && y > -margin && y < h + margin;
   }
   function invalidate() {
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
-  }
-  function border(seed) {
-    const path = new Path2D();
-    for (let i = 0; i < 80; i++) {
-      const t = i / 80 * Math.PI * 2;
-      const r = 1 + .035 * Math.sin(t * 5 + seed) + .022 * Math.cos(t * 9 + seed);
-      const x = r * Math.cos(t), y = r * Math.sin(t);
-      if (i) path.lineTo(x, y); else path.moveTo(x, y);
-    }
-    path.closePath();
-    return path;
+    if (!frame) frame = requestAnimationFrame(time => {
+      frame = 0;
+      if (animation) {
+        const t = Math.min(1, (time - animation.start) / 380);
+        const ease = 1 - Math.pow(1 - t, 3);
+        for (const key of ["x", "y", "k"]) camera[key] = animation.from[key] + (animation.to[key] - animation.from[key]) * ease;
+        if (t === 1) {
+          Object.assign(camera, animation.to);
+          animation = null;
+        }
+      }
+      draw();
+      if (animation) invalidate();
+    });
   }
   function nebula(hue, seed) {
     // Rasterise the ambient light once. Camera movement only scales the sprite.
@@ -68,12 +77,13 @@
     g.hue = palette[i % palette.length];
     g.light = nebula(g.hue, i);
     g.el = button("galaxy-label", g.label);
+    g.el.style.setProperty("--hue", g.hue);
     g.el.onclick = () => focusGalaxy(g);
     layer.append(g.el);
     g.clusters.forEach((c, j) => {
       c.galaxy = g;
-      c.hue = (g.hue + j * 23) % 360;
-      c.path = border(j + i * 2);
+      c.hue = (g.hue + j * 6) % 360;
+      c.light = nebula(c.hue, j + i);
       c.el = button("cluster-label", c.label);
       c.el.title = c.full;
       c.el.setAttribute("aria-label", g.label + " · " + c.full);
@@ -83,6 +93,14 @@
       layer.append(c.el);
     });
   }
+  // Build once from the complete topology, never from a partially loaded page.
+  const territories = [...regions.values()].map(c => {
+    c.territory = {group: c.id, hub: {x: c.x, y: c.y}, radius: c.r + 26,
+      stretch: c.stretch, tilt: c.tilt, hue: c.hue};
+    return c.territory;
+  });
+  buildTerritories(territories);
+  const territoryHit = document.createElement("canvas").getContext("2d");
   const projectNode = document.createElement("a");
   projectNode.className = "project-node";
   projectNode.hidden = true;
@@ -90,12 +108,26 @@
 
   // The same primary key always lands at the same point inside its territory,
   // including when a search or project page arrives before the region page.
+  function starPosition(id, c) {
+    const theta = id * 2.39996323;
+    const density = .58 + .28 * ((id * .618033989) % 1);
+    const r = c.r * Math.pow((id * .754877666) % 1, density);
+    const x = r * Math.cos(theta) * (c.stretch || 1), y = r * Math.sin(theta);
+    const tilt = c.tilt || 0;
+    const dx = x * Math.cos(tilt) - y * Math.sin(tilt), dy = x * Math.sin(tilt) + y * Math.cos(tilt);
+    // Overlapping outskirts are divided by a shared border. Keep each star on
+    // its own side, using the same fixed geometry before and after pagination.
+    for (let inset = 1; inset > .1; inset *= .96) {
+      const point = {x: c.x + dx * inset, y: c.y + dy * inset};
+      if (territoryHit.isPointInPath(c.territory.area, point.x, point.y)) return point;
+    }
+    return {x: c.x, y: c.y};
+  }
+
   function receive(people) {
     for (const p of people) {
       const c = regions.get(p.region);
       if (!c || stars.has(p.id)) continue;
-      const theta = p.id * 2.39996323;
-      const r = c.r * .85 * Math.sqrt((p.id * .754877666) % 1);
       const el = button("map-star " + (p.self ? "self" : p.region === sky.nearest ? "peer" : "other"), "");
       el.dataset.person = p.id;
       el.setAttribute("aria-label", [p.self ? "Вы · " + p.name : p.name, c.full].join(" · "));
@@ -103,11 +135,19 @@
       el.setAttribute("aria-haspopup", "dialog");
       el.setAttribute("aria-expanded", "false");
       el.style.setProperty("--territory-hue", c.hue);
+      el.style.setProperty("--star-size", (5 + (p.id * .618033989 % 1) * 4).toFixed(2) + "px");
+      el.style.setProperty("--star-light", (.65 + (p.id * .414213562 % 1) * .35).toFixed(2));
       const core = document.createElement("i"), label = document.createElement("span");
       core.className = "star-core"; label.className = "star-name";
       label.textContent = p.self ? "Вы" : p.name;
       el.append(core, label);
-      const item = {person: p, c, x: c.x + r * Math.cos(theta), y: c.y + r * Math.sin(theta), el};
+      if (p.available) {
+        const badge = document.createElement("span");
+        badge.className = "seeking-badge";
+        badge.innerHTML = '<b aria-hidden="true">＋</b><span>Ищу команду</span>';
+        el.append(badge);
+      }
+      const item = {person: p, c, ...starPosition(p.id, c), el};
       stars.set(p.id, item);
       if (p.self) self = item;
       el.onclick = event => { if (!event.detail || performance.now() > gestureEnded + 220) card.open(item, true); };
@@ -127,48 +167,83 @@
     img.onload = () => { img.classList.add("ready"); item.el.append(img); };
     img.src = item.person.avatar;
   }
+  function groupLabel(c, cx, cy, radius, detail, labels, hudTop) {
+    c.el.classList.toggle("cluster-detail", detail);
+    if (radius <= 19 || !c.territory.visible) { c.el.hidden = true; return; }
+    const half = c.label.length * (detail ? 3.8 : 3.4) + 10;
+    const left = half + 8, right = w - half - 8;
+    const top = hudTop + 48, bottom = h - 85;
+    const preferred = {x: Math.max(left, Math.min(right, cx)), y: Math.max(top, Math.min(bottom, cy - radius * .8))};
+    const candidates = [preferred];
+    // Keep a clipped territory identifiable, with the label inside its border.
+    const reach = radius * 1.3;
+    const x1 = Math.max(left, cx - reach), x2 = Math.min(right, cx + reach);
+    const y1 = Math.max(top, cy - reach), y2 = Math.min(bottom, cy + reach);
+    for (const fx of [.2, .5, .8]) for (const fy of [.2, .5, .8]) {
+      candidates.push({x: x1 + (x2 - x1) * fx, y: y1 + (y2 - y1) * fy});
+    }
+    candidates.sort((a, b) => Math.hypot(a.x - preferred.x, a.y - preferred.y) - Math.hypot(b.x - preferred.x, b.y - preferred.y));
+    const anchor = candidates.find(({x, y}) => x >= left && x <= right && y >= top && y <= bottom &&
+      !labels.some(label => Math.abs(label.x - x) < label.width / 2 + half && Math.abs(label.y - y) < 27) &&
+      [-half, 0, half].every(dx => territoryHit.isPointInPath(c.territory.area,
+        (x + dx - w / 2) / camera.k + camera.x, (y - h / 2) / camera.k + camera.y)));
+    if (anchor) labels.push({...anchor, width: half * 2});
+    position(c.el, anchor?.x || 0, anchor?.y || 0, Boolean(anchor));
+  }
   function draw() {
     pen.clearRect(0, 0, w, h);
-    const detail = camera.k >= .55;
+    drawSkyBackground(pen, camera, w, h);
+    const detail = camera.k >= Math.max(.55, fit * 1.4);
     const portraits = camera.k >= 2;
     stage.classList.toggle("dense-overview", !detail);
     stage.classList.toggle("show-portraits", portraits);
-    stage.classList.toggle("overlay-active", filtered || Boolean(selectedProject) || opportunities.checked);
+    stage.dataset.mode = overlay;
+    stage.classList.toggle("overlay-active", (overlay === "skills" && filtered) ||
+      (overlay === "projects" && Boolean(selectedProject)) || overlay === "opportunities");
+    const hudTop = headerHeight + (overlay === "overview" ? 0 : 54);
+    const labels = [];
     for (const g of galaxies.values()) {
       const [x, y] = screen(g.x, g.y), width = g.w * camera.k, height = g.h * camera.k;
-      if (x + width >= 0 && y + height >= 0 && x <= w && y <= h) pen.drawImage(g.light, x, y, width, height);
-      const gx = x + width / 2, gy = y + Math.min(height / 2, Math.max(12, 32 * camera.k));
-      position(g.el, gx, gy, within(gx, gy, 60));
+      const glow = Math.min(width, height) * .32;
+      if (x + width + glow >= 0 && y + height + glow >= 0 && x - glow <= w && y - glow <= h) {
+        pen.drawImage(g.light, x - glow, y - glow, width + 2 * glow, height + 2 * glow);
+      }
+      const onScreen = x + width > 30 && x < w - 30 && y + height > headerHeight + 20 && y < h - 60;
+      const gx = Math.max(48, Math.min(w - 48, x + width / 2));
+      let gy = Math.max(hudTop + 20, y + Math.max(12, 18 * camera.k));
+      const labelWidth = g.label.length * 8 + 18;
+      while (labels.some(label => Math.abs(label.x - gx) < (label.width + labelWidth) / 2 &&
+          Math.abs(label.y - gy) < 27)) gy += 28;
+      const showLabel = onScreen && gy < h - 65;
+      if (showLabel) labels.push({x: gx, y: gy, width: labelWidth});
+      position(g.el, gx, gy, showLabel);
       for (const c of g.clusters) {
         const [cx, cy] = screen(c.x, c.y), radius = c.r * camera.k;
-        if (within(cx, cy, radius * 1.1)) {
-          pen.save(); pen.translate(cx, cy); pen.scale(radius, radius);
-          pen.fillStyle = "hsla(" + c.hue + ",55%,50%,.12)";
-          pen.strokeStyle = "hsla(" + c.hue + ",60%,68%,.49)";
-          pen.lineWidth = 1 / radius; pen.fill(c.path); pen.stroke(c.path); pen.restore();
-        }
-        const labelY = cy - radius * .9;
-        position(c.el, cx, labelY, (detail || mode === "galaxy" || mode === "cluster") && within(cx, labelY, 20));
+        c.territory.visible = within(cx, cy, (c.r * Math.max(1, c.stretch || 1) + 60) * camera.k);
+        const spread = radius * 1.6;
+        if (within(cx, cy, spread)) pen.drawImage(c.light, cx - spread, cy - spread, spread * 2, spread * 2);
+        groupLabel(c, cx, cy, radius, detail, labels, hudTop);
       }
     }
-    let sumX = 0, sumY = 0, n = 0;
+    paintTerritories(pen, territories, w / 2 - camera.x * camera.k, h / 2 - camera.y * camera.k, camera.k);
+    const showTeam = overlay === "projects" && selectedProject;
     for (const [id, item] of stars) {
       [item.sx, item.sy] = screen(item.x, item.y);
       const visible = within(item.sx, item.sy);
       position(item.el, item.sx, item.sy, visible);
-      if (team.has(id)) { sumX += item.x; sumY += item.y; n++; }
       if (!visible) continue;
-      if (detail && !selectedProject && item.c.count > 1) {
-        const [cx, cy] = screen(item.c.x, item.c.y);
-        pen.strokeStyle = "rgba(162,195,225,.12)";
-        pen.beginPath(); pen.moveTo(cx, cy); pen.lineTo(item.sx, item.sy); pen.stroke();
-      }
-      item.el.classList.toggle("highlight", team.has(id) || matches.has(id) ||
-        (opportunities.checked && (item.person.available || recruiting.has(id))));
+      item.el.classList.toggle("highlight", (showTeam && team.has(id)) ||
+        (overlay === "skills" && matches.has(id)) || (overlay === "opportunities" && item.person.available));
+      item.el.classList.toggle("label-left", item.sx > w - 140);
+      item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
+        item.c.full, overlay === "opportunities" && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
-    if (n && selectedProject) {
-      const [x, y] = screen(sumX / n, sumY / n - 70);
+    const project = index?.find(p => String(p.id) === selectedProject);
+    const cluster = project && regions.get(project.region);
+    if (showTeam && cluster) {
+      const anchor = starPosition(project.owner_id, cluster);
+      const [x, y] = screen(anchor.x, anchor.y - 65);
       pen.beginPath();
       for (const id of team) {
         const member = stars.get(id);
@@ -177,55 +252,67 @@
       pen.strokeStyle = "rgba(255,215,145,.7)"; pen.stroke();
       position(projectNode, x, y, within(x, y, 80));
     } else projectNode.hidden = true;
+    for (const item of openings.values()) {
+      const [x, y] = screen(item.x, item.y);
+      position(item.el, x, y + item.offset, overlay === "opportunities" && within(x, y + item.offset, 70));
+    }
+    prioritizeView();
     document.getElementById("scale").textContent = Math.round(camera.k * 100) + "%";
     card.place();
   }
-  function aim(x, y, k) {
-    Object.assign(camera, {x, y, k: Math.max(fit, Math.min(4, k))});
+  function aim(x, y, k, animate = true) {
+    const to = {x, y, k: Math.max(.025, Math.min(4, k))};
+    animation = animate && !reduced.matches ? {from: {...camera}, to, start: performance.now()} : null;
+    if (!animation) Object.assign(camera, to);
     card.close();
     invalidate();
   }
   function overview() {
-    mode = "overview"; jump.value = ""; notice.textContent = "";
+    jump.value = ""; notice.textContent = "";
     aim(bounds.w / 2, bounds.h / 2, fit);
     loader.focus(null, null);
   }
   function focusGalaxy(g) {
-    mode = "galaxy"; jump.value = "";
+    jump.value = "";
     notice.textContent = g.clusters.length ? "" : "В этой галактике пока нет участников.";
-    aim(g.x + g.w / 2, g.y + g.h / 2, Math.min((w - 30) / g.w, (h - 160) / g.h));
+    aim(g.x + g.w / 2, g.y + g.h / 2, Math.min((w - 30) / (g.w * 1.25), (h - 160) / g.h));
     loader.focus(g.id, null);
   }
   function focusCluster(c) {
-    mode = "cluster"; jump.value = ""; notice.textContent = "";
+    jump.value = ""; notice.textContent = "";
     aim(c.x, c.y, Math.min((w - 20) / (2 * c.r), (h - 145) / (2 * c.r)));
     loader.focus(c.galaxy.id, c.id);
   }
-  function home() {
+  function home(animate = true) {
     if (!self) return overview();
-    mode = "self"; jump.value = ""; notice.textContent = "";
-    aim(self.x, self.y, Math.max(.85, Math.min(1.35, w / (self.c.r * 1.55))));
+    jump.value = ""; notice.textContent = "";
+    aim(self.x, self.y, Math.max(.85, Math.min(1.35, w / (self.c.r * 1.55))), animate);
     loader.focus(self.c.galaxy.id, self.c.id);
   }
   function resize() {
+    headerHeight = mast.getBoundingClientRect().height;
+    document.body.style.setProperty("--map-header-height", headerHeight + "px");
     w = stage.clientWidth; h = stage.clientHeight;
     fit = Math.max(.001, Math.min(1, (w - 32) / bounds.w, Math.max(40, h - 158) / bounds.h));
     const d = Math.min(devicePixelRatio || 1, 2);
     canvas.width = w * d; canvas.height = h * d; pen.setTransform(d, 0, 0, d, 0, 0);
-    if (mode === "overview") Object.assign(camera, {x: bounds.w / 2, y: bounds.h / 2, k: fit});
+    if (!camera.ready) Object.assign(camera, {x: bounds.w / 2, y: bounds.h / 2, k: fit});
+    camera.ready = true;
     invalidate();
   }
   function zoomTo(k, x, y, targetX = x, targetY = y) {
-    const next = Math.max(fit, Math.min(4, k));
+    animation = null;
+    const next = Math.max(.025, Math.min(4, k));
     camera.x += (x - w / 2) / camera.k - (targetX - w / 2) / next;
     camera.y += (y - h / 2) / camera.k - (targetY - h / 2) / next;
-    camera.k = next; mode = "manual"; notice.textContent = ""; invalidate();
+    camera.k = next; notice.textContent = ""; invalidate();
   }
   function prioritizeView() {
-    const g = sky.galaxies.find(g => camera.x >= g.x && camera.y >= g.y && camera.x <= g.x + g.w && camera.y <= g.y + g.h);
-    if (!g) return;
-    const c = g.clusters.find(c => Math.hypot(camera.x - c.x, camera.y - c.y) <= c.r);
-    loader.focus(g.id, c?.id);
+    const left = camera.x - w / (2 * camera.k), right = camera.x + w / (2 * camera.k);
+    const top = camera.y - h / (2 * camera.k), bottom = camera.y + h / (2 * camera.k);
+    const ids = [...regions.values()].filter(c => c.x + c.r * 1.3 >= left && c.x - c.r * 1.3 <= right &&
+      c.y + c.r * 1.3 >= top && c.y - c.r * 1.3 <= bottom).map(c => c.id);
+    loader.viewport(ids);
   }
   const pointers = new Map();
   let dragged = false, previous;
@@ -239,6 +326,7 @@
   }
   stage.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
+    animation = null;
     pointers.set(e.pointerId, point(e)); previous = gesture();
     if (pointers.size === 1) dragged = false;
   });
@@ -262,16 +350,98 @@
   stage.addEventListener("wheel", e => {
     e.preventDefault(); const p = point(e); zoomTo(camera.k * (e.deltaY < 0 ? 1.16 : 1/1.16), p.x, p.y); prioritizeView();
   }, {passive:false});
-  document.getElementById("zoom-in").onclick = () => { zoomTo(camera.k*1.35,w/2,h/2); prioritizeView(); };
-  document.getElementById("zoom-out").onclick = () => { zoomTo(camera.k/1.35,w/2,h/2); prioritizeView(); };
-  document.getElementById("overview").onclick = overview;
-  document.getElementById("center")?.addEventListener("click", home);
-  jump.onchange = () => jump.value ? focusGalaxy(galaxies.get(jump.value)) : overview();
+  function cameraButton(id, action) {
+    const button = document.getElementById(id);
+    if (!button) return;
+    let press, lastTouch = -Infinity;
+    button.addEventListener("pointerdown", event => {
+      if (event.pointerType === "touch") press = {id:event.pointerId, x:event.clientX, y:event.clientY};
+    });
+    button.addEventListener("pointercancel", () => { press = null; });
+    button.addEventListener("pointerup", event => {
+      if (press?.id !== event.pointerId) return;
+      const tapped = Math.hypot(event.clientX - press.x, event.clientY - press.y) < 8;
+      press = null;
+      if (tapped) {
+        lastTouch = performance.now();
+        action();
+      }
+    });
+    // Keep keyboard/mouse activation and ignore the duplicate compatibility click.
+    button.addEventListener("click", event => {
+      if (!event.detail || performance.now() - lastTouch > 700) action();
+    });
+  }
+  cameraButton("zoom-in", () => { zoomTo(camera.k*1.35,w/2,h/2); prioritizeView(); });
+  cameraButton("zoom-out", () => { zoomTo(camera.k/1.35,w/2,h/2); prioritizeView(); });
+  cameraButton("overview", overview);
+  cameraButton("center", () => home());
+  jump.onchange = () => {
+    if (jump.value) focusGalaxy(galaxies.get(jump.value));
+    else overview();
+    document.dispatchEvent(new CustomEvent("map:close-search"));
+  };
 
+  function setOverlay(value) {
+    overlay = value;
+    stage.dataset.mode = value;
+    for (const button of modePicker.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === value));
+    searchPanel.dataset.mode = value;
+    document.getElementById("project-control").hidden = value !== "projects";
+    document.getElementById("skill-status").hidden = value !== "skills";
+    document.getElementById("opportunity-hint").hidden = value !== "opportunities";
+    document.getElementById("connections-hint").hidden = value !== "connections";
+    document.getElementById("retry-index").hidden = true;
+    card.showConnections(value === "connections");
+    loader.project(value === "projects" ? selectedProject : null);
+    if (value === "projects" || value === "opportunities") loadIndex();
+    const url = new URL(location.href);
+    if (value === "projects" && selectedProject) url.searchParams.set("project", selectedProject);
+    else url.searchParams.delete("project");
+    history.replaceState(null, "", url);
+    updateModeBadge();
+    invalidate();
+  }
+  modePicker.addEventListener("click", event => {
+    const button = event.target.closest("[data-mode]");
+    if (!button) return;
+    choiceVersion++;
+    setOverlay(button.dataset.mode);
+  });
+  function updateModeBadge() {
+    const selected = modePicker.querySelector('[data-mode="' + overlay + '"]');
+    let text = selected.textContent;
+    if (overlay === "projects" && selectedProject) text += " · " + (index?.find(p => String(p.id) === selectedProject)?.title || "");
+    if (overlay === "skills" && filtered) text += " · " + [filterText, filterStatus].filter(Boolean).join(" · ");
+    modeBadge.textContent = text;
+    modeBadge.parentElement.hidden = overlay === "overview";
+    document.getElementById("club-search").dataset.filtered = String(overlay !== "overview");
+  }
+  document.getElementById("reset-map-mode").onclick = () => {
+    choiceVersion++;
+    selectedProject = "";
+    picker.value = "";
+    setOverlay("overview");
+    document.dispatchEvent(new CustomEvent("map:reset-filters"));
+  };
   function renderOptions() {
-    picker.replaceChildren(new Option("Выберите проект", ""));
-    for (const p of index || []) if (!opportunities.checked || p.recruiting) picker.add(new Option(p.title, String(p.id)));
-    if (index && picker.options.length === 1) picker.options[0].text = opportunities.checked ? "Нет проектов с открытым набором" : "Проектов пока нет";
+    picker.replaceChildren(new Option(index?.length ? "Выберите проект" : "Проектов пока нет", ""));
+    const offsets = new Map();
+    for (const p of index || []) {
+      picker.add(new Option(p.title, String(p.id)));
+      const c = regions.get(p.region);
+      if (!p.recruiting || !c || openings.has(p.id)) continue;
+      const el = document.createElement("a");
+      el.className = "opening-node";
+      el.textContent = "◇ Набор · " + p.title;
+      el.title = "Открыт набор в проект «" + p.title + "»";
+      el.href = stage.dataset.projectLink.replace(/0\/$/, p.id + "/");
+      const offset = offsets.get(p.owner_id) || 0;
+      offsets.set(p.owner_id, offset + 26);
+      openings.set(p.id, {...starPosition(p.owner_id, c), el, offset: -40 - offset});
+      el.hidden = true;
+      layer.append(el);
+    }
     picker.value = selectedProject;
   }
   async function loadIndex() {
@@ -279,10 +449,11 @@
     if (!indexRequest) indexRequest = fetch(stage.dataset.projects).then(async response => {
       if (!response.ok || response.redirected) throw Error();
       index = (await response.json()).projects;
-      recruiting = new Set(index.filter(p => p.recruiting).map(p => p.owner_id));
       renderOptions(); invalidate(); return index;
-    }).catch(() => { document.getElementById("retry-index").hidden = false; return null; })
-      .finally(() => { indexRequest = null; });
+    }).catch(() => {
+      document.getElementById("retry-index").hidden = !["projects", "opportunities"].includes(overlay);
+      return null;
+    }).finally(() => { indexRequest = null; });
     return indexRequest;
   }
   let choiceVersion = 0;
@@ -295,36 +466,40 @@
       if (!project) { notice.textContent = "Проект недоступен."; return; }
       projectNode.textContent = project.title;
       projectNode.href = stage.dataset.projectLink.replace(/0\/$/, id + "/");
-      overview();
     }
     selectedProject = id;
     picker.value = id;
-    loader.project(id);
-    const url = new URL(location.href);
-    if (id) url.searchParams.set("project", id); else url.searchParams.delete("project");
-    history.replaceState(null, "", url);
-    document.getElementById("map-layers").open = false;
-    invalidate();
+    setOverlay(id ? "projects" : "overview");
   }
   picker.onchange = () => chooseProject(picker.value);
-  document.getElementById("map-layers").ontoggle = event => { if (event.target.open) loadIndex(); };
   document.getElementById("retry-index").onclick = event => { event.target.hidden = true; loadIndex(); };
-  opportunities.onchange = async () => {
-    document.getElementById("opportunity-hint").hidden = !opportunities.checked;
-    await loadIndex();
-    if (opportunities.checked && selectedProject && !index?.find(p => String(p.id) === selectedProject)?.recruiting) chooseProject("");
-    renderOptions(); invalidate();
-  };
+  function filterSummary(data, status) {
+    filterText = data.label;
+    filterStatus = status;
+    matchCount.textContent = status;
+    updateModeBadge();
+  }
+  document.addEventListener("map:filter-pending", event => {
+    const data = event.detail;
+    matches.clear(); filtered = data.filtered;
+    filterSummary(data, data.filtered ? "Поиск…" : "");
+    setOverlay(data.filtered ? "skills" : "overview");
+  });
+  document.addEventListener("map:filter-error", () => { filterStatus = "Ошибка загрузки"; matchCount.textContent = "Загрузка прервалась. Повторите поиск."; updateModeBadge(); });
   document.addEventListener("map:matches", event => {
     const data = event.detail;
     if (data.first) matches.clear();
     filtered = data.filtered;
+    filterSummary(data, data.filtered ? "Найдено: " + data.total : "");
     for (const p of data.people) matches.add(p.id);
     receive(data.people);
   });
+  setOverlay("overview");
   receive(sky.people); resize();
-  if (self && sky.nearest) home();
+  if (self && sky.nearest) home(false);
   if (locationProject) chooseProject(locationProject);
-  new ResizeObserver(resize).observe(stage);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(stage);
+  resizeObserver.observe(mast);
   requestAnimationFrame(() => requestAnimationFrame(() => loader.start()));
 })();

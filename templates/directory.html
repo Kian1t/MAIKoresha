@@ -5,7 +5,7 @@
 {% block people_assets %}<link rel="stylesheet" href="{% static 'card-size.css' %}"><script defer src="{% static 'directory-size.js' %}"></script>{% endblock %}
 {% block people_content %}
 <section class="directory-content sized-cards" aria-labelledby="directory-title">
-  <header class="directory-heading"><h1 id="directory-title">Каталог участников</h1>
+  <header class="directory-heading"><h1 id="directory-title" class="visually-hidden">Каталог участников</h1>
     <div class="directory-toolbar">
       <output id="directory-count" aria-live="polite">Найдено участников: {{ page.paginator.count }}</output>
       {% include "card_sizes.html" %}

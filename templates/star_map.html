@@ -3,23 +3,17 @@
 {% block title %}Карта клуба · Мои кореша{% endblock %}
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
-<link rel="stylesheet" href="{% static 'star-map.css' %}?v=galaxies">
-<script defer src="{% static 'galaxy-loader.js' %}?v=1"></script>
-<script defer src="{% static 'star-card.js' %}?v=1"></script>
-<script defer src="{% static 'star-map.js' %}?v=galaxies"></script>
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=territories">
+<script defer src="{% static 'galaxy-loader.js' %}?v=infinite"></script>
+<script defer src="{% static 'star-card.js' %}?v=territories"></script>
+<script defer src="{% static 'sky-background.js' %}?v=1"></script>
+<script defer src="{% static 'territories.js' %}?v=2"></script>
+<script defer src="{% static 'star-map.js' %}?v=territories"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title">
-<header class="sky-heading"><h1 id="map-title">Карта <em>клуба</em></h1></header>
-<div class="sky-navigation">
-  <label><span class="visually-hidden">Перейти к галактике</span><select id="galaxy-jump"><option value="" disabled selected>К галактике</option>{% for g in sky.galaxies %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
-  <details id="map-layers"><summary>Слои карты</summary><div class="layer-menu liquid">
-    <label>Команда проекта<select id="project-jump"><option value="">Выберите проект</option></select></label>
-    <label><input id="map-openings" type="checkbox"> Возможности</label>
-    <span class="muted" id="opportunity-hint" hidden>Подсвечены участники, которые ищут команду, и авторы проектов с открытым набором.</span>
-    <button type="button" id="retry-index" hidden>Повторить загрузку проектов</button>
-  </div></details>
-</div>
+<h1 id="map-title" class="visually-hidden">Карта участников</h1>
+<div class="active-map-mode liquid" hidden><output id="active-mode-label" aria-live="polite"></output><button type="button" id="reset-map-mode" aria-label="Сбросить выделение">×</button></div>
 <div id="star-stage" data-stars="{% url 'star_page' %}" data-projects="{% url 'map_projects' %}" data-card="{% url 'star_card' 0 %}" data-project-link="{% url 'projects:detail' 0 %}" aria-label="Участники по группам и курсам">
 <canvas id="connections" aria-hidden="true"></canvas><div id="stars"></div>
 </div>
@@ -28,8 +22,9 @@
   <button type="button" class="card-close" aria-label="Закрыть карточку">×</button>
   <h2 id="card-name"></h2><p class="card-group"></p>
   <span class="team-badge" hidden>В команде проекта</span>
+  <details class="card-connections"><summary>Что вас связывает</summary><div class="card-relations" aria-live="polite"></div></details>
   <div class="card-skills" aria-label="Навыки"></div>
-  <div class="card-projects"></div><div class="card-relations"></div>
+  <div class="card-projects"></div>
   <a class="button card-profile">Открыть профиль</a>
 </section>
 <div class="sky-bottom"><div class="sky-status"><output id="region-status" aria-live="polite"></output><button type="button" id="retry-sky" hidden>Повторить загрузку звёзд</button></div>

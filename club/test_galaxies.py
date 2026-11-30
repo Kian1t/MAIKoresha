@@ -13,6 +13,31 @@ class GalaxyMapTests(TestCase):
         member = Membership.objects.create(user=user, is_active=True)
         return Profile.objects.create(member=member, name=name, study_group=group, **fields)
 
+    def test_connections_without_shared_project_and_empty_states(self):
+        viewer = self.person("Viewer", "М8О-101Б-26")
+        selected = self.person("Coauthor", "М8О-202Б-25")
+        bridge = self.person("Shared colleague")
+        unrelated = self.person("Unrelated")
+        first = Project.objects.create(owner=viewer, title="First")
+        second = Project.objects.create(owner=selected, title="Second")
+        for project in (first, second):
+            Contribution.objects.create(profile=bridge, project=project, text="Coauthor")
+        self.client.force_login(viewer.member.user)
+        details = self.client.get(reverse("star_card", args=[selected.pk])).json()
+        self.assertEqual(details["shared"], [])
+        self.assertEqual(details["coauthors"], [{"id": bridge.pk, "name": bridge.name}])
+        empty = self.client.get(reverse("star_card", args=[unrelated.pk])).json()
+        self.assertEqual((empty["shared"], empty["coauthors"]), ([], []))
+        bridge.member.is_active = False
+        bridge.member.save()
+        self.assertEqual(self.client.get(reverse("star_card", args=[selected.pk])).json()["coauthors"], [])
+        user = get_user_model().objects.create_user("Reader without profile")
+        Membership.objects.create(user=user, is_active=True)
+        self.client.force_login(user)
+        details = self.client.get(reverse("star_card", args=[selected.pk])).json()
+        self.assertTrue(details["needs_profile"])
+        self.assertIn("Заполните свой профиль", details["message"])
+
     def test_nearest_then_cursor_and_missing_cohorts(self):
         for i in range(BATCH + 5):
             self.person(f"alum-{i}", is_graduate=True, graduation_year=2025)

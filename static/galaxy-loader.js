@@ -1,37 +1,45 @@
-/* Cursors belong to regions and projects. A camera move can interrupt a request
-   without advancing the cursor or discarding stars already on screen. */
+/* Two visible regions can make progress together. Cursors advance only after
+   successful pages, and the least-served visible region gets the next turn. */
 function createSkyLoader(stage, sky, receive, projectChanged) {
-  const regions = new Map(), teams = new Map();
+  const regions = new Map(), teams = new Map(), active = new Map();
   const ownGalaxy = sky.people.find(person => person.self)?.region.split(":")[0];
   const retry = document.getElementById("retry-sky");
   for (const galaxy of sky.galaxies) for (const cluster of galaxy.clusters) {
     const first = cluster.id === sky.nearest;
-    regions.set(cluster.id, {id: cluster.id, galaxy: galaxy.id, kind: "region",
+    regions.set(cluster.id, {id: cluster.id, galaxy: galaxy.id, kind: "region", served: 0,
       after: first ? sky.after : 0, done: first && sky.after === null});
   }
-  let area = sky.nearest, galaxy = ownGalaxy, project = null, active, timer, started = false;
-  function next() {
-    const candidates = [...regions.values()].sort((a, b) => score(b) - score(a));
-    if (project) candidates.unshift(teams.get(project));
-    return candidates.find(job => !job.done && !job.failed);
-  }
+  let area = sky.nearest, galaxy = ownGalaxy, project = null, started = false, turn = 0;
+  let visible = new Set();
   function score(job) {
-    return Number(job.id === area) * 8 + Number(job.galaxy === galaxy) * 4 +
-      Number(job.id === sky.nearest) * 2 + Number(job.galaxy === ownGalaxy);
+    if (job.kind === "project") return 5;
+    if (visible.has(job.id)) return 4;
+    if (job.id === area) return 3;
+    if (job.galaxy === galaxy) return 2;
+    return Number(job.galaxy === ownGalaxy);
+  }
+  function candidates() {
+    const jobs = [...regions.values()];
+    if (project) jobs.push(teams.get(project));
+    return jobs.filter(job => !job.done && !job.failed)
+      .sort((a, b) => score(b) - score(a) || a.served - b.served);
   }
   function wake() {
     if (!started) return;
-    if (active && next() !== active.job) active.request.abort();
-    if (!active) {
-      clearTimeout(timer);
-      timer = setTimeout(pump, 20);
+    const jobs = candidates();
+    for (const [job, request] of active) {
+      if ((job.kind === "project" && job.id !== project) ||
+          jobs.some(next => !active.has(next) && score(next) > score(job))) request.abort();
+    }
+    for (const job of jobs) {
+      if (active.size >= 2) break;
+      if (!active.has(job)) pump(job);
     }
   }
-  async function pump() {
-    const job = next();
-    if (!job || active) return;
+  async function pump(job) {
     const request = new AbortController();
-    active = {job, request};
+    active.set(job, request);
+    job.served = ++turn;
     try {
       const url = new URL(stage.dataset.stars, location.href);
       url.searchParams.set(job.kind, job.id);
@@ -51,7 +59,7 @@ function createSkyLoader(stage, sky, receive, projectChanged) {
         retry.hidden = false;
       }
     } finally {
-      active = null;
+      active.delete(job);
       wake();
     }
   }
@@ -63,9 +71,14 @@ function createSkyLoader(stage, sky, receive, projectChanged) {
   return {
     start() { started = true; wake(); },
     focus(g, cluster) { galaxy = g; area = cluster; wake(); },
+    viewport(ids) {
+      if (ids.length === visible.size && ids.every(id => visible.has(id))) return;
+      visible = new Set(ids);
+      wake();
+    },
     project(id) {
       project = id;
-      if (id && !teams.has(id)) teams.set(id, {id, kind: "project", after: 0, ids: new Set()});
+      if (id && !teams.has(id)) teams.set(id, {id, kind: "project", after: 0, served: 0, ids: new Set()});
       projectChanged(teams.get(id)?.ids || new Set());
       wake();
     }

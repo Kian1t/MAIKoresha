@@ -46,7 +46,7 @@
     const url = viewUrl(params, !panel.hidden);
     for (const link of viewLinks) link.search = url.search;
     trigger.href = viewUrl(params, panel.hidden);
-    trigger.dataset.filtered = String(params.size > 0);
+    trigger.dataset.filtered = String(params.size > 0 || isMap && document.getElementById("star-stage").dataset.mode !== "overview");
     close.href = viewUrl(params, false);
     if (isMap && new URL(location.href).searchParams.has("project")) {
       url.searchParams.set("project", new URL(location.href).searchParams.get("project"));
@@ -72,6 +72,14 @@
     const template = document.createElement("template");
     template.innerHTML = await response.text();
     return readBatch(template.content);
+  }
+
+  function filterLabel() {
+    const labels = [];
+    if (query.value.trim()) labels.push(query.value.trim());
+    for (const select of form.querySelectorAll("select")) if (select.value) labels.push(select.selectedOptions[0].textContent);
+    for (const box of form.querySelectorAll("[name=skill]:checked")) labels.push(box.parentElement.textContent.trim());
+    return labels.join(" · ");
   }
 
   async function refresh(params, initial = null) {
@@ -110,20 +118,25 @@
           }
         }
         if (isMap) document.dispatchEvent(new CustomEvent("map:matches", {
-          detail: {people: batch.stars, filtered: batch.catalog.dataset.filtered === "true", first}
+          detail: {people: batch.stars, filtered: batch.catalog.dataset.filtered === "true", first,
+            total: batch.catalog.querySelector(".result-count").textContent, label: filterLabel()}
         }));
         if (!next) break;
         first = false;
         batch = await fetchBatch(params, next, request.signal);
       }
     } catch (error) {
-      if (!request.signal.aborted) retry.hidden = false;
+      if (!request.signal.aborted) {
+        retry.hidden = false;
+        if (isMap) document.dispatchEvent(new CustomEvent("map:filter-error"));
+      }
     } finally {
       if (pending === request) results.removeAttribute("aria-busy");
     }
   }
 
   function schedule(delay = 0) {
+    if (isMap) document.dispatchEvent(new CustomEvent("map:filter-pending", {detail: {label: filterLabel(), filtered: filters().size > 0}}));
     clearTimeout(timer);
     pending?.abort();
     const params = filters();
@@ -135,14 +148,14 @@
     if (event.target !== query) schedule();
   });
   form.addEventListener("submit", event => { event.preventDefault(); schedule(); });
-  reset.addEventListener("click", event => {
-    event.preventDefault();
+  function clearFilters() {
     query.value = "";
     for (const select of form.querySelectorAll("select")) select.value = "";
     for (const box of form.querySelectorAll(":checked[type=checkbox]")) box.checked = false;
-    query.focus({preventScroll:true});
     schedule();
-  });
+  }
+  reset.addEventListener("click", event => { event.preventDefault(); clearFilters(); });
+  document.addEventListener("map:reset-filters", clearFilters);
 
   function toggleSearch(event) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -154,14 +167,17 @@
     if (panel.hidden) {
       trigger.focus({preventScroll:true});
     } else {
-      if (isMap && !results.firstElementChild) schedule();
-      query.focus();
+      if (isMap && !results.firstElementChild && !pending) refresh(filters());
+      if (isMap) panel.querySelector('[data-mode][aria-pressed="true"]').focus({preventScroll:true});
+      else query.focus();
     }
   }
   trigger.addEventListener("click", toggleSearch);
   close.addEventListener("click", toggleSearch);
-  panel.addEventListener("keydown", event => {
-    if (event.key === "Escape") panel.querySelector(".search-close").click();
+  panel.querySelector(".close-map-panel")?.addEventListener("click", () => close.click());
+  document.addEventListener("map:close-search", () => { if (!panel.hidden) close.click(); });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !panel.hidden) panel.querySelector(".search-close").click();
   });
   window.addEventListener("popstate", () => location.reload());
   retry.addEventListener("click", () => schedule());
@@ -173,7 +189,12 @@
     history.replaceState(null, "", url);
   }
   if (isMap) {
-    if (!panel.hidden || filters().size) refresh(filters());
+    if (!panel.hidden || filters().size) {
+      if (filters().size) document.dispatchEvent(new CustomEvent("map:filter-pending", {
+        detail: {label: filterLabel(), filtered: true}
+      }));
+      refresh(filters());
+    }
     return;
   }
   syncResults();
