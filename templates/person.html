@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ profile.name }} · Мои кореша{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'directory' %}">Каталог участников</a>
+<section class="person-head"><div class="identity"><div class="avatar big" aria-hidden="true">{{ profile.initials }}</div><div><p class="kicker">{{ profile.study_group }}</p>
+<div class="profile-name"><h1>{{ profile.name }}</h1>
+{% with links=profile.social_links %}{% if links %}<div class="profile-links" role="group" aria-label="Ссылки участника">{% for link in links %}<a class="provider-mark mark-{{ link.key }}" href="{{ link.url }}" target="_blank" rel="noopener noreferrer" aria-label="Открыть {{ link.label }}" title="Открыть {{ link.label }}">{% include "provider_mark.html" with key=link.key %}</a>{% endfor %}</div>{% endif %}{% endwith %}
+</div></div></div>
+<div class="tags">{% for skill in profile.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>
+{% include "group_info.html" with group=profile.group_info %}
+{% if profile.in_project %}<a class="team-badge" href="#profile-projects">В команде проекта</a>{% endif %}
+{% if profile.desired_role %}<p>Желаемая роль — {{ profile.desired_role }}</p>{% endif %}
+{% if profile.opportunity %}<p>Интересует — {{ profile.get_opportunity_display }}</p>{% endif %}
+</section>
+<section id="profile-projects"><div class="section-title"><h2>Проекты</h2></div>
+{% for project,contribution in works %}<article class="work"><h3><a href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a></h3><p>{{ project.description|linebreaksbr }}</p>
+{% if contribution.role %}<p>Роль в команде · {{ contribution.role }}</p>{% endif %}
+{% if contribution.text %}<div class="credit"><span class="kicker">Личный вклад</span><p>{{ contribution.text|linebreaksbr }}</p></div>{% endif %}
+{% if project.result_url %}<div class="actions"><a class="button" href="{{ project.result_url }}" target="_blank" rel="noopener noreferrer">Открыть работу</a></div>{% endif %}</article>
+{% empty %}<div class="empty"><p>Участник пока не добавил работы.</p></div>{% endfor %}</section>
+<section><div class="section-title"><h2>Опыт работы</h2></div>
+{% for job in profile.jobs.all %}<article class="work"><p class="kicker">{{ job.start|date:"m.Y" }} – {% if job.end %}{{ job.end|date:"m.Y" }}{% else %}по настоящее время{% endif %}</p><h3>{{ job.role }}</h3><p>{{ job.organization }}</p><p>{{ job.description|linebreaksbr }}</p></article>
+{% empty %}<p class="muted">Опыт пока не указан.</p>{% endfor %}</section>
+{% endblock %}

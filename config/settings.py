@@ -1,0 +1,94 @@
+import os
+from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+DEMO_MODE = DEBUG and os.environ.get("CLUB_DEMO") == "1"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY or use DJANGO_DEBUG=1 locally.")
+    secret_path = BASE_DIR / ".local-secret"
+    try:
+        with secret_path.open("x", encoding="utf-8") as secret_file:
+            secret_file.write(get_random_secret_key())
+    except FileExistsError:
+        pass
+    SECRET_KEY = secret_path.read_text(encoding="utf-8")
+
+ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if host.strip()]
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+INSTALLED_APPS = [
+    "django.contrib.admin", "django.contrib.messages",
+    "django.contrib.auth", "django.contrib.contenttypes",
+    "django.contrib.sessions", "django.contrib.staticfiles", "club", "projects",
+]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "DIRS": [BASE_DIR / "templates"],
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": [
+        "django.template.context_processors.request",
+        "config.products.product_switcher",
+        "django.contrib.auth.context_processors.auth",
+        "django.contrib.messages.context_processors.messages",
+    ]},
+}]
+DATABASES = {"default": {
+    "ENGINE": "django.db.backends.sqlite3",
+    "NAME": BASE_DIR / ("demo.sqlite3" if DEMO_MODE else "db.sqlite3"),
+    "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
+}}
+LOGIN_URL = "login"
+CLUB_PUBLIC_URL = os.getenv("CLUB_PUBLIC_URL", "").rstrip("/")
+LOGIN_REDIRECT_URL = "home"
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_REFERRER_POLICY = "same-origin"
+LANGUAGE_CODE = "ru"
+TIME_ZONE = "Europe/Moscow"
+USE_TZ = True
+STATIC_URL = "/static/"
+STATICFILES_DIRS = [BASE_DIR / "static"]
+STATIC_ROOT = BASE_DIR / "staticfiles"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+MAI_EMAIL_DOMAIN = os.getenv("MAI_EMAIL_DOMAIN", "mai.education").strip().lower()
+EMAIL_HOST = os.getenv("SMTP_HOST", "")
+EMAIL_PORT = int(os.getenv("SMTP_PORT", "587"))
+EMAIL_HOST_USER = os.getenv("SMTP_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+EMAIL_USE_SSL = os.getenv("SMTP_SSL") == "1"
+EMAIL_USE_TLS = os.getenv("SMTP_TLS", "0" if EMAIL_USE_SSL else "1") == "1"
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM", EMAIL_HOST_USER or "club@localhost")
+EMAIL_BACKEND = ("django.core.mail.backends.filebased.EmailBackend" if DEBUG and not EMAIL_HOST
+                 else "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_FILE_PATH = BASE_DIR / ".local-mail"
+GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "")
+GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "")
+GITHUB_CALLBACK_URL = os.getenv("GITHUB_CALLBACK_URL", "")
+HH_CLIENT_ID = os.getenv("HH_CLIENT_ID", "")
+HH_CLIENT_SECRET = os.getenv("HH_CLIENT_SECRET", "")
+HH_CALLBACK_URL = os.getenv("HH_CALLBACK_URL", "")
+HH_CONTACT_EMAIL = os.getenv("HH_CONTACT_EMAIL", "")
+TELEGRAM_CLIENT_ID = os.getenv("TELEGRAM_CLIENT_ID", "")
+TELEGRAM_CLIENT_SECRET = os.getenv("TELEGRAM_CLIENT_SECRET", "")
+TELEGRAM_CALLBACK_URL = os.getenv("TELEGRAM_CALLBACK_URL", "")
+AUTH_PASSWORD_VALIDATORS = [{"NAME": "django.contrib.auth.password_validation." + validator} for validator in (
+    "MinimumLengthValidator", "CommonPasswordValidator", "NumericPasswordValidator", "UserAttributeSimilarityValidator",
+)]

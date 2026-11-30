@@ -1,0 +1,41 @@
+<section class="editor-connections" id="connections" aria-labelledby="connections-title"><h2 id="connections-title">Привязанные аккаунты</h2>
+<p class="muted">Выберите, какие иконки появятся рядом с вашим именем в профиле.</p>
+{% for service in connections %}{% with linked=service.account %}
+<article class="provider-row" id="service-{{ service.key }}">
+  <div class="provider-heading"><span class="provider-mark mark-{{ service.key }}" aria-hidden="true">{% include "provider_mark.html" with key=service.key %}</span>
+    <div><h3>{{ service.label }}</h3>
+    <p class="muted">{% if linked %}Подключён{% if linked.username %} · @{{ linked.username }}{% endif %}{% elif service.manual_field.initial %}Ссылка указана вручную{% elif not service.ready %}Быстрая привязка пока не настроена{% else %}Можно подключить{% endif %}</p></div>
+    <form class="visibility-form" method="post" action="{% url service.visibility %}">{% csrf_token %}
+      <button type="submit" role="switch" aria-checked="{{ service.visible|yesno:'true,false' }}" aria-label="Показывать {{ service.label }} в профиле" name="visible" value="{{ service.visible|yesno:'0,1' }}">
+        <span class="switch-track" aria-hidden="true"></span>Показывать в профиле
+      </button>
+    </form>
+  </div>
+  <details class="imported-data"><summary>Что импортируется из {{ service.label }}</summary>
+    {% if service.key == 'github' %}<p>Идентификатор, логин и ссылка на GitHub, имя, фото, описание, местоположение, организация и количество публичных репозиториев.</p>
+    {% elif service.key == 'hh' %}<p>Идентификатор соискателя, имя и фамилия. Из одного резюме — специальность, город, фото, раздел «О себе», навыки, стаж, места работы с должностями и датами, учебные заведения.</p>
+    <p>Приоритет у последнего обновлённого резюме, доступного для показа. Если такого нет, сведения из последнего доступного резюме увидите только вы в редакторе профиля. Для резюме с доступом по прямой ссылке нужно ваше отдельное разрешение.</p>
+    {% else %}<p>Идентификатор аккаунта, имя, фамилия, фото и публичный @username, если он задан. По нему клуб формирует ссылку на чат. Скрытие ссылки также убирает переход в Telegram из ваших проектов.</p>{% endif %}
+  </details>
+  {% if linked %}
+    {% if linked.url %}<a class="text-link" href="{{ linked.url }}" target="_blank" rel="noopener noreferrer">{% if service.key == 'hh' %}Открыть резюме{% else %}Открыть в {{ service.label }}{% endif %} ↗</a>
+    {% elif service.key == 'hh' %}<p class="muted">Для значка hh.ru нужно опубликованное резюме с доступом для всех или по прямой ссылке. После смены видимости обновите данные.</p>
+    {% elif service.key == 'telegram' %}<p class="muted">Для ссылки добавьте публичное имя пользователя в Telegram и обновите данные.</p>{% endif %}
+  {% endif %}
+  <div class="provider-controls"><form method="post" action="{% url service.connect %}">{% csrf_token %}
+    {% if service.key == 'hh' and service.ready %}<label class="provider-visibility"><input type="checkbox" name="share_direct"{% if linked.details.shared_direct %} checked{% endif %}> Показывать также резюме с доступом по прямой ссылке</label>{% endif %}
+    <button class="button outline" type="submit" {% if not service.ready %}disabled{% endif %}>{% if linked %}Обновить данные{% else %}Привязать {{ service.label }}{% endif %}</button></form>
+    {% if linked %}<form method="post" action="{% url service.disconnect %}">{% csrf_token %}<button class="button outline" type="submit">Отвязать {{ service.label }}</button></form>{% endif %}
+  </div>
+  {% if service.manual_field %}{% with field=service.manual_field %}<details class="manual-connection"{% if field.errors or field.value %} open{% endif %}>
+    <summary>Указать ссылку вручную</summary><div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+  </details>{% endwith %}{% endif %}
+</article>{% endwith %}{% endfor %}
+<p class="muted" id="visibility-feedback" role="status"></p></section>
+{% if imported_fields %}<section class="imported-profile"><h2>Сведения из сервисов</h2>
+<p class="muted">Эти сведения видите только вы. Имя, роль и навыки можно подставить в поля профиля и проверить перед сохранением.</p>
+<dl class="email-list">{% for field in imported_fields %}<dt>{{ field.label }}</dt><dd>{% for entry in field.values %}<div>
+{% if field.key == 'photo' %}<a class="text-link" href="{{ entry.label }}" target="_blank" rel="noopener noreferrer">Открыть фото ↗</a>{% else %}{{ entry.label }}{% endif %}
+<small class="muted"> · {{ entry.sources|join:", " }}</small></div>{% endfor %}</dd>{% endfor %}</dl>
+<a class="text-link" href="{% url 'edit_profile' %}?section=settings&amp;source=all">Подставить в редактор профиля</a>
+</section>{% endif %}

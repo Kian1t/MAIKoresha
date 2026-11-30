@@ -1,0 +1,7 @@
+<article class="compact-project">
+  <span class="compact-brand">МАИ Projects</span>
+  <a class="compact-title" href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a>
+  {% if notice_role %}{% include "projects/role_card.html" with role=notice_role %}
+  {% elif project.open_roles %}<p class="compact-meta">Ищут в команду</p>{% for role in project.open_roles %}{% include "projects/role_card.html" %}{% endfor %}
+  {% else %}<p class="compact-meta">{{ project.description|truncatechars:105 }}</p>{% endif %}
+</article>

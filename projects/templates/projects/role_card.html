@@ -1,0 +1,10 @@
+<div class="team-role">
+  <strong>{{ role.role }}</strong>
+  {% if role.skills.all %}<div class="role-skills">{% for skill in role.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>{% endif %}
+  {% if not project.on_team and project.owner.member_id != member.pk %}
+    {% if project.owner.telegram_url %}<a class="apply-role" href="{% url 'projects:telegram_draft' role.pk %}" aria-label="Написать в Telegram о роли «{{ role.role }}»">Написать в Telegram ↗</a>
+    {% else %}<small class="muted">Автор пока не открыл Telegram для связи.</small>{% endif %}
+  {% elif project.owner.member_id == member.pk and not project.owner.telegram_url %}
+    <a class="text-link" href="{% url 'edit_profile' %}?section=settings#service-telegram">Настроить Telegram для связи</a>
+  {% endif %}
+</div>

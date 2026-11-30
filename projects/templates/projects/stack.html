@@ -1,0 +1,3 @@
+{% with technologies=project.technologies.all %}{% if technologies %}
+<div class="project-stack"><span class="compact-meta">Стек проекта</span><div class="role-skills">{% for technology in technologies %}<span>{{ technology.name }}</span>{% endfor %}</div></div>
+{% endif %}{% endwith %}

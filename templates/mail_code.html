@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Код из письма · Мои кореша{% endblock %}
+{% block content %}
+<div class="editor settings-page"><header><h1>{% if backup %}Подтвердите личную почту{% else %}Введите код{% endif %}</h1>
+<p class="muted">{% if backup %}Проверьте ящик <strong>{{ address }}</strong>.{% else %}Если адрес <strong>{{ address }}</strong> допущен в клуб, письмо с кодом уже в пути.{% endif %} Код действует 10 минут.</p></header>
+<div class="edit-form"><form method="post">{% csrf_token %}{{ form.non_field_errors }}<div class="field">{{ form.code.label_tag }}{{ form.code }}{{ form.code.errors }}</div>
+<button type="submit" class="button">{% if backup %}Подтвердить почту{% else %}Войти{% endif %}</button></form>
+<div class="form-foot code-tools"><form method="post">{% csrf_token %}<button class="button outline" name="resend" value="1">Запросить новый код</button></form>
+<a class="text-link" href="{% url start %}">Изменить адрес</a></div></div></div>
+{% endblock %}

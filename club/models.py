@@ -1,0 +1,221 @@
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils.functional import cached_property
+from .groups import parse_group
+
+
+class PilotInvitation(models.Model):
+    email = models.EmailField("Почта МАИ", unique=True)
+
+    def clean(self):
+        self.email = self.email.strip().lower()
+        if self.email.rpartition("@")[2] != settings.MAI_EMAIL_DOMAIN:
+            raise ValidationError({"email": "Укажите адрес в домене МАИ."})
+
+    def __str__(self):
+        return self.email
+
+    class Meta:
+        verbose_name = "приглашение в пилот"
+        verbose_name_plural = "приглашения в пилот"
+
+
+class Membership(models.Model):
+    """An active row admits this user to the MAI pilot."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    is_active = models.BooleanField(default=False)
+    show_github = models.BooleanField("Показывать GitHub", default=True)
+    show_hh = models.BooleanField("Показывать hh.ru", default=True)
+    show_telegram = models.BooleanField("Показывать Telegram", default=False)
+
+    class ProjectAlerts(models.TextChoices):
+        ALL = "all", "Весь набор в команды"
+        MATCH = "match", "Только по навыкам моего профиля"
+        OFF = "off", "Не показывать"
+
+    project_alerts = models.CharField("Объявления на главной", max_length=8, choices=ProjectAlerts.choices, default=ProjectAlerts.ALL)
+
+    def __str__(self):
+        return str(self.user)
+
+    class Meta:
+        verbose_name = "участник"
+        verbose_name_plural = "участники"
+
+
+class VerifiedEmail(models.Model):
+    member = models.ForeignKey(Membership, on_delete=models.CASCADE, related_name="emails")
+    address = models.EmailField("Адрес", unique=True)
+    kind = models.CharField("Тип", max_length=10, choices=[("mai", "Почта МАИ"), ("personal", "Личная почта")])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["member", "kind"], name="one_verified_email_per_kind")]
+        verbose_name = "подтверждённая почта"
+        verbose_name_plural = "подтверждённые адреса"
+
+
+class EmailCode(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    address = models.EmailField(db_index=True)
+    purpose = models.CharField(max_length=12)
+    member = models.ForeignKey(Membership, on_delete=models.CASCADE, null=True)
+    digest = models.CharField(max_length=64)
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    source = models.CharField(max_length=64, db_index=True)
+
+
+class LinkedAccount(models.Model):
+    class Provider(models.TextChoices):
+        GITHUB = "github", "GitHub"
+        HH = "hh", "hh.ru"
+        TELEGRAM = "telegram", "Telegram"
+
+    member = models.ForeignKey(Membership, on_delete=models.CASCADE, related_name="linked_accounts")
+    provider = models.CharField(max_length=10, choices=Provider.choices)
+    external_id = models.CharField(max_length=128)
+    username = models.CharField(max_length=100, blank=True)
+    url = models.URLField(blank=True)
+    details = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "external_id"], name="unique_provider_identity"),
+            models.UniqueConstraint(fields=["member", "provider"], name="one_member_link_per_provider"),
+        ]
+        verbose_name = "внешний аккаунт"
+        verbose_name_plural = "внешние аккаунты"
+
+
+class Skill(models.Model):
+    slug = models.SlugField(unique=True)
+    name = models.CharField(max_length=48)
+    category = models.CharField("Направление", max_length=60, default="Другие навыки")
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "навык"
+        verbose_name_plural = "навыки"
+
+    def __str__(self):
+        return self.name
+
+
+class Profile(models.Model):
+    OPPORTUNITIES = [("internship", "Стажировка"), ("job", "Работа"), ("project", "Проект")]
+    member = models.OneToOneField(Membership, on_delete=models.CASCADE)
+    name = models.CharField("Имя и фамилия", max_length=100)
+    study_group = models.CharField("Группа или курс", max_length=64)
+    study_year = models.PositiveSmallIntegerField("Курс", choices=[(n, str(n)) for n in range(1, 7)], null=True, blank=True)
+    desired_role = models.CharField("Желаемая роль", max_length=120, blank=True)
+    opportunity = models.CharField("Что ищу сейчас", max_length=12, choices=OPPORTUNITIES, blank=True)
+    skills = models.ManyToManyField(Skill, verbose_name="Навыки")
+    github_url = models.URLField("GitHub", blank=True)
+    hh_url = models.URLField("Ссылка на резюме hh.ru", blank=True)
+    telegram_username = models.CharField("Telegram", max_length=32, blank=True)
+
+    class Meta:
+        ordering = ["name", "pk"]
+        verbose_name = "профиль"
+        verbose_name_plural = "профили"
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def group_info(self):
+        return parse_group(self.study_group)
+
+    def save(self, *args, **kwargs):
+        changed = kwargs.get("update_fields")
+        info = self.group_info
+        if info and (changed is None or "study_group" in changed or "study_year" in changed):
+            self.study_group, self.study_year = info.code, info.course
+            if changed is not None:
+                kwargs["update_fields"] = set(changed) | {"study_group", "study_year"}
+        super().save(*args, **kwargs)
+
+    @property
+    def telegram_url(self):
+        if not self.member.show_telegram:
+            return ""
+        manual = f"https://t.me/{self.telegram_username}" if self.telegram_username else ""
+        return self.linked_urls.get("telegram", manual)
+
+    @cached_property
+    def linked_urls(self):
+        return {account.provider: account.url for account in self.member.linked_accounts.all()}
+
+    @property
+    def social_links(self):
+        urls = {"github": self.linked_urls.get("github", self.github_url) if self.member.show_github else "",
+                "hh": self.linked_urls.get("hh", self.hh_url) if self.member.show_hh else "",
+                "telegram": self.telegram_url}
+        return [{"key": key, "label": label, "url": urls[key]}
+                for key, label in LinkedAccount.Provider.choices if urls.get(key)]
+
+    @property
+    def initials(self):
+        return "".join(word[0].upper() for word in self.name.split()[:2])
+
+
+class Project(models.Model):
+    owner = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="owned_projects")
+    title = models.CharField("Название проекта", max_length=140)
+    description = models.TextField("Что получилось", max_length=1200)
+    technologies = models.ManyToManyField(Skill, verbose_name="Стек проекта", related_name="projects_using", blank=True)
+    result_url = models.URLField("Ссылка на работу", max_length=500, blank=True)
+
+    class Meta:
+        verbose_name = "проект"
+        verbose_name_plural = "проекты"
+
+    def __str__(self):
+        return self.title
+
+
+class Contribution(models.Model):
+    role = models.CharField("Роль в команде", max_length=100, blank=True, default="")
+    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="contributions")
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="contributions")
+    text = models.TextField("Мой вклад", max_length=800)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [models.UniqueConstraint(fields=["profile", "project"], name="one_contribution_per_member")]
+
+
+class WorkExperience(models.Model):
+    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="jobs")
+    organization = models.CharField("Компания или команда", max_length=150)
+    role = models.CharField("Должность или роль", max_length=120)
+    start = models.DateField("Месяц начала")
+    end = models.DateField("Месяц окончания", blank=True, null=True)
+    description = models.TextField("Задачи и результаты", max_length=2000)
+
+    class Meta:
+        ordering = ["-start", "-pk"]
+        verbose_name = "место работы"
+        verbose_name_plural = "опыт работы"
+        constraints = [models.CheckConstraint(condition=models.Q(end__isnull=True) | models.Q(end__gte=models.F("start")), name="valid_job_period")]
+
+
+class SkillSuggestion(models.Model):
+    member = models.ForeignKey(Membership, on_delete=models.CASCADE)
+    name = models.CharField("Название навыка", max_length=48)
+    key = models.CharField(max_length=180, unique=True)
+    category = models.CharField("Направление", max_length=60)
+    reason = models.CharField("Где применяется", max_length=240, blank=True)
+    status = models.CharField("Статус", max_length=12, default="pending", choices=[
+        ("pending", "На рассмотрении"), ("approved", "Добавлен"), ("rejected", "Отклонён"),
+    ])
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        verbose_name = "предложение навыка"
+        verbose_name_plural = "предложения навыков"

@@ -1,0 +1,45 @@
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+
+
+LOOKALIKES = str.maketrans("ABCEHKMOPTX", "АВСЕНКМОРТХ")
+DASHES = str.maketrans({char: "-" for char in "‐‑‒–—−"})
+CODE = re.compile(r"([А-ЯЁ]+)([1-9][0-9]?)([А-ЯЁ]+)-([1-6])([0-9]{2})([А-ЯЁ]+)-([0-9]{2})")
+PROGRAMS = {"БВ": "Базовое высшее образование", "СВ": "Специализированное высшее образование",
+            "Б": "Бакалавриат", "М": "Магистратура", "С": "Специалитет / базовое высшее образование"}
+
+
+@dataclass(frozen=True)
+class StudyGroup:
+    code: str
+    institute: int
+    course: int
+    number: str
+    program: str
+    admission_year: int
+
+    @property
+    def map_label(self):
+        return f"{self.course}{self.number}"
+
+    @property
+    def education(self):
+        return PROGRAMS.get(self.program, self.program)
+
+
+@lru_cache(maxsize=1024)
+def parse_group(value):
+    code = "".join(value.upper().translate(DASHES).translate(LOOKALIKES).split())
+    match = CODE.fullmatch(code)
+    if not match:
+        return None
+    _, institute, _, course, number, program, year = match.groups()
+    yy = int(year)
+    return StudyGroup(code, int(institute), int(course), number, program, (1900 if yy >= 70 else 2000) + yy)
+
+
+def legacy_map_label(value):
+    # A partial group number can still label an old territory. A course alone cannot.
+    match = re.search(r"(?:^|[-\s])([1-6][0-9]{2})(?:\D|$)", value)
+    return match.group(1) if match else ""

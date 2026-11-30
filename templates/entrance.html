@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Вход в клуб · Мои кореша{% endblock %}
+{% block content %}
+<section class="hero front">
+  
+  <div class="hero-copy"><h1>Свои люди<br><em>в МАИ.</em></h1>
+    <p>Найдите маёвца по навыку, посмотрите его работу и узнайте, с чем ему написать.</p>
+  </div>
+</section>
+{% if denied %}<section class="entry-panel"><div><h2>Доступ к клубу закрыт</h2><p>У этого аккаунта пока нет активного членства в пилотной группе.</p></div>{% if request.resolver_match.url_name == 'account' or request.resolver_match.url_name == 'account_settings' %}{% include "logout_form.html" %}{% endif %}</section>
+{% else %}<section class="entry-panel"><div><h2>Вход в клуб</h2><p class="muted">Введите почту @{{ domain }} из приглашения или личную почту, которую вы уже подтвердили в аккаунте.</p></div>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}<div class="field">{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</div>
+<button type="submit" class="button">Получить код</button></form></section>{% endif %}
+{% endblock %}

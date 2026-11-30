@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if mine %}Мои проекты{% else %}Проекты{% endif %} · МАИ Projects{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}">
+<script defer src="{% static 'project-search.js' %}"></script>{% endblock %}
+{% block body_class %}projects-page{% endblock %}
+{% block content %}
+<header class="projects-heading"><h1>{% if mine %}Мои проекты{% else %}Проекты{% endif %}</h1><a class="button" href="{% url 'projects:new' %}">Добавить проект</a></header>
+<section id="project-search" class="project-search liquid" aria-labelledby="project-search-title"{% if not search_open %} hidden{% endif %}>
+  <div class="project-search-head"><h2 id="project-search-title">Поиск проектов</h2><a class="search-dismiss" href="{{ gallery_url }}" aria-label="Закрыть поиск">×</a></div>
+  <form method="get" action="{{ gallery_url }}" id="project-filters" role="search" aria-label="Поиск проектов">
+    <input type="hidden" name="search" value="1">
+    <div class="project-query"><input type="search" name="q" value="{{ project_query }}" maxlength="150" aria-label="Поисковый запрос" placeholder="Название, описание, технология, роль или автор"{% if search_open %} autofocus{% endif %}><button type="submit" class="button">Найти</button></div>
+    {% if skill_options %}<fieldset class="project-skill-filter"><legend>Стек проекта и навыки открытых ролей</legend>
+      <div class="skill-chips">{% for slug,name in skill_options %}<label><input type="checkbox" name="skill" value="{{ slug }}"{% if slug in selected %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div>
+    </fieldset>{% endif %}
+    <div class="project-search-foot"><label><input type="checkbox" name="recruiting" value="1"{% if recruiting %} checked{% endif %}> Только с открытыми ролями</label>
+      <output id="project-count" aria-live="polite">Найдено проектов: {{ projects|length }}</output>
+      <a href="{{ gallery_url }}?search=1" class="text-link" id="project-search-reset"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
+    </div>
+  </form>
+</section>
+<div id="project-results">{% include "projects/gallery_results.html" %}</div>
+{% endblock %}

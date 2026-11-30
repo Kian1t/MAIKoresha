@@ -1,0 +1,7 @@
+<label>Учебная группа<select name="group"><option value="">Все группы</option>{% for name in study_groups %}<option value="{{ name }}"{% if name == group %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label>Курс обучения<select name="year"><option value="">Все курсы</option>{% for n in study_years %}<option value="{{ n }}"{% if n == year %} selected{% endif %}>{{ n }} курс</option>{% endfor %}</select></label>
+<details class="group-options"{% if institute or program or admission %} open{% endif %}><summary>Параметры группы</summary><div>
+  <label>Институт<select name="institute"><option value="">Все институты</option>{% for n in institutes %}<option value="{{ n }}"{% if n == institute %} selected{% endif %}>№ {{ n }}</option>{% endfor %}</select></label>
+  <label>Образование<select name="program"><option value="">Все программы</option>{% for code,name in programs %}<option value="{{ code }}"{% if code == program %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+  <label>Год поступления<select name="admission"><option value="">Все годы</option>{% for n in admissions %}<option value="{{ n }}"{% if n == admission %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+</div></details>

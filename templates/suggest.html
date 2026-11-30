@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Предложить навык · Мои кореша{% endblock %}
+{% block content %}<a class="crumb" href="{% url 'find_people' %}">Вернуться к поиску</a>
+<div class="editor"><header><h1>Предложить навык</h1><p>После одобрения администратором навык появится в профилях и в поиске.</p></header>
+<form class="edit-form" method="post">{% csrf_token %}{{ form.non_field_errors }}{% for field in form %}<div class="field">{{ field.label_tag }}{% if not field.field.required %}<small>необязательно</small>{% endif %}{{ field }}{{ field.errors }}</div>{% endfor %}
+<button class="button">Отправить предложение</button></form>
+{% if suggestions %}<div class="section-title"><h2>Мои предложения</h2></div>{% for item in suggestions %}<p class="work">{{ item.name }} · {{ item.get_status_display }}</p>{% endfor %}{% endif %}</div>{% endblock %}

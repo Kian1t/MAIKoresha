@@ -1,0 +1,12 @@
+<div class="project-grid" data-result-count="{{ projects|length }}">{% for project in projects %}
+  <article class="project-tile liquid">
+    <p class="project-author">{{ project.owner.name }}{% if project.owner.study_group %} · {{ project.owner.study_group }}{% endif %}</p>
+    <h2><a href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a></h2>
+    <p class="project-preview">{{ project.description|truncatechars:170 }}</p>
+    {% include "projects/stack.html" %}
+    {% if project.on_team or project.owner.member_id == member.pk %}<span class="team-badge">Вы в команде</span>{% endif %}
+    {% if project.open_roles %}<div class="team-recruiting"><p class="compact-meta">Ищут в команду</p>{% for role in project.open_roles %}{% include "projects/role_card.html" %}{% endfor %}</div>{% endif %}
+    <span class="tile-arrow" aria-hidden="true">↗</span>
+  </article>
+{% empty %}<div class="empty">{% if filtered %}<h2>Проекты не найдены</h2><p>Попробуйте изменить запрос или снять фильтры.</p>
+{% else %}<h2>{% if mine %}Пока нет своих проектов{% else %}Пока нет проектов{% endif %}</h2><p>Опубликуйте работу, чтобы её увидели участники клуба.</p>{% endif %}</div>{% endfor %}</div>

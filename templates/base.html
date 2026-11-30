@@ -1,0 +1,55 @@
+{% load static %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0c10">
+  <title>{% block title %}Мои кореша{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'club.css' %}">
+  {% block head %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'glass.css' %}?v=wordmarks">
+  <link rel="stylesheet" href="{% static 'recruitment.css' %}">
+  <link rel="stylesheet" href="{% static 'motion.css' %}">
+  <script defer src="{% static 'project-peek.js' %}"></script>
+  <script defer src="{% static 'glass.js' %}"></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <svg aria-hidden="true" class="glass-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+    <filter id="wordmark-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .27 .9 .09 0 -.22"/></filter>
+  </defs></svg>
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="mast"><div class="shell mast-inner">
+    <div class="brand-switch" style="--wordmark-ink:url(#wordmark-ink)">
+      <a class="logo" href="{% url active_product.home %}" aria-label="{% if active_product.namespace %}{{ active_product.name }}, главная{% else %}Мои кореша, главная{% endif %}"><img src="{% static active_product.logo %}" alt="{{ active_product.name }}"></a>
+      {% if user.is_authenticated %}<details class="app-picker">
+        <summary aria-label="Выбрать приложение"><span aria-hidden="true"></span></summary>
+        <div class="app-list liquid" role="group" aria-label="Приложения МАИ">{% for product in products %}
+          <a href="{% url product.home %}" aria-label="{{ product.name }}"{% if product == active_product %} aria-current="true"{% endif %}><img src="{% static product.logo %}" alt=""><span aria-hidden="true">{% if product == active_product %}✓{% else %}↗{% endif %}</span></a>
+        {% endfor %}</div>
+      </details>{% endif %}
+    </div>
+    {% if user.is_authenticated %}
+      <nav class="liquid" aria-label="Навигация {{ active_product.name }}">
+      {% if active_product.namespace == 'projects' %}<a data-project-scope href="{% url 'projects:index' %}{% if search_open %}?{{ request.GET.urlencode }}{% endif %}" {% if request.resolver_match.url_name == 'index' %}aria-current="page"{% endif %}>Все проекты</a><a data-project-scope href="{% url 'projects:mine' %}{% if search_open %}?{{ request.GET.urlencode }}{% endif %}" {% if mine %}aria-current="page"{% endif %}>Мои проекты</a>
+      {% else %}<a {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %} href="{% url 'home' %}">Карта</a><a id="nav-directory" {% if request.resolver_match.url_name == 'directory' %}aria-current="page"{% endif %} href="{% url 'directory' %}{% if filtered %}?{{ request.GET.urlencode }}{% endif %}">Каталог</a>{% endif %}
+      <a href="{% url 'account' %}" {% if account_tab %}aria-current="page"{% endif %}>Аккаунт</a>
+      {% if user.is_staff %}<a href="{% url 'admin:index' %}">Админка</a>{% endif %}
+      </nav>
+      {% if active_product.namespace == 'projects' %}
+      <a id="club-search" class="search-trigger liquid" href="{% if gallery_url %}{{ gallery_url }}{% else %}{% url 'projects:index' %}{% endif %}{% if not search_open %}?search=1{% endif %}" aria-label="Поиск проектов" title="Поиск проектов"{% if gallery_url %} aria-controls="project-search" aria-expanded="{{ search_open|yesno:'true,false' }}"{% endif %}>
+      {% else %}
+      <a id="club-search" class="search-trigger liquid" href="{% url 'home' %}?search=1{% if filtered %}&amp;{{ request.GET.urlencode }}{% endif %}" aria-label="Поиск участников" title="Поиск участников" {% if request.resolver_match.url_name == 'home' %}aria-controls="map-search" aria-expanded="{% if search_open %}true{% else %}false{% endif %}"{% endif %}>
+      {% endif %}
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.6"/><path d="m15.4 15.4 5.1 5.1"/></svg>
+      </a>
+    {% else %}<span class="mast-note">Студенческий клуб МАИ</span>{% endif %}
+  </div></header>
+  <main id="main" class="shell">
+    {% if account_tab %}<div class="account-layout">{% include "account_tabs.html" %}<div class="account-content">{% endif %}
+    {% if messages %}<div class="notices" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% block content %}{% endblock %}
+    {% if account_tab %}</div></div>{% endif %}
+  </main>
+  <footer class="shell footer"><span>{{ active_product.name }}</span><span>Клуб студентов и выпускников МАИ</span></footer>
+</body>
+</html>

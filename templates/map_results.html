@@ -1,0 +1,10 @@
+<details class="map-catalog"{% if filtered %} open{% endif %} data-filtered="{{ filtered|yesno:'true,false' }}">
+  <summary>Каталог <span class="result-count">{{ matches|length }}</span></summary>
+  <ul>{% for result in matches %}{% with person=result.person %}
+    <li><a class="catalog-person" href="{% url 'person' person.pk %}">
+      <span class="catalog-avatar" aria-hidden="true">{{ person.initials }}</span>
+      <span class="catalog-name"><strong>{{ person.name }}</strong><small>{% firstof person.study_group person.desired_role "Группа пока не указана" %}</small>{% if person.in_project %}<span class="team-badge">В команде проекта</span>{% endif %}</span>
+      <span class="catalog-arrow" aria-hidden="true">›</span>
+    </a></li>
+  {% endwith %}{% empty %}<li class="no-matches">Участников с такими параметрами пока нет.</li>{% endfor %}</ul>
+</details>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Карта клуба · Мои кореша{% endblock %}
+{% block body_class %}cosmos{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=territories2">
+<script defer src="{% static 'territories.js' %}?v=2"></script>
+<script defer src="{% static 'star-map.js' %}?v=groups4"></script>
+<script defer src="{% static 'map-search.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div id="team-feed" data-url="{% url 'projects:notices' %}">{% include "projects/notices.html" %}</div>
+<div class="map-layout">
+<section class="observatory" aria-labelledby="map-title">
+<header class="sky-heading"><h1 id="map-title">Карта <em>клуба</em></h1><p>Выберите звезду, чтобы увидеть карточку участника</p></header>
+<div id="star-stage" aria-label="Участники по группам и курсам">
+<canvas id="territories" aria-hidden="true"></canvas><canvas id="connections" aria-hidden="true"></canvas><div id="stars"></div>
+</div>
+<noscript><p class="sky-fallback"><a href="{% url 'directory' %}">Открыть список участников</a></p></noscript>
+<section hidden class="star-card liquid" id="star-card" role="dialog" aria-labelledby="card-name">
+  <button type="button" class="card-close" aria-label="Закрыть карточку">×</button>
+  <h2 id="card-name"></h2><p class="card-group"></p>
+  <span class="team-badge" hidden>В команде проекта</span>
+  <div class="card-skills" aria-label="Навыки"></div>
+  <div class="card-projects"></div>
+  <a class="button card-profile">Открыть профиль</a>
+</section>
+<div class="sky-bottom"><div class="sky-key liquid"><span><i class="you"></i>Вы</span><span><i class="peer"></i>Ваша группа</span><span><i class="distant"></i>Другие группы</span></div>
+<div class="sky-tools liquid" role="group" aria-label="Управление картой"><button id="zoom-out" aria-label="Отдалить">−</button><output id="scale" aria-label="Масштаб">100%</output><button id="zoom-in" aria-label="Приблизить">+</button><button id="center" title="Вернуться к себе" aria-label="Вернуться к себе">◎</button></div></div>
+</section>
+<aside id="map-search" class="map-search liquid" aria-labelledby="search-title"{% if not search_open %} hidden{% endif %}>
+  <div class="search-heading"><h2 id="search-title">Поиск</h2><a class="search-close" href="{% url 'home' %}" aria-label="Закрыть поиск">×</a></div>
+  <form id="map-filters" action="{% url 'home' %}" method="get" data-results-url="{% url 'map_results' %}">
+    <input type="hidden" name="search" value="1">
+    <label class="search-box"><span class="visually-hidden">Имя, группа или роль</span><input type="search" name="q" maxlength="150" placeholder="Имя, группа или роль" value="{{ query }}" autocomplete="off"></label>
+    <div class="search-selects">
+      {% include "study_filters.html" %}
+      <label>Опыт<select name="experience"><option value="">Любой</option>{% for key,label in levels %}<option value="{{ key }}"{% if level == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Что предложить<select name="opportunity"><option value="">Все варианты</option>{% for key,label in opportunities %}<option value="{{ key }}"{% if opportunity == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+    <details class="skill-picker">
+      <summary>Навыки <span id="skill-count">{% if selected %}{{ selected|length }}{% endif %}</span></summary>
+      <div class="skill-options">{% regroup skills by category as groups %}{% for group in groups %}
+        <fieldset><legend>{{ group.grouper }}</legend>{% for skill in group.list %}<label><input type="checkbox" name="skill" value="{{ skill.slug }}"{% if skill.slug in selected %} checked{% endif %}>{{ skill.name }}</label>{% endfor %}</fieldset>
+      {% endfor %}</div>
+    </details>
+    <a id="reset-search" href="{% url 'home' %}?search=1"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
+    <noscript><button class="button">Применить</button></noscript>
+  </form>
+  <div id="catalog-results">{% include "map_results.html" %}</div>
+  <span class="visually-hidden" id="search-status" role="status"></span>
+</aside>
+</div>{{ people|json_script:"map-people" }}
+{% for project in project_cards %}<template id="map-project-{{ project.pk }}">{% include "projects/compact_card.html" %}</template>{% endfor %}
+{% endblock %}
