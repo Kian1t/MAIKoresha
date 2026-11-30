@@ -1,0 +1,15 @@
+**
+!requirements.txt
+!manage.py
+!config/
+!config/**
+!club/
+!club/**
+!projects/
+!projects/**
+!static/
+!static/**
+!templates/
+!templates/**
+**/__pycache__/
+**/*.pyc

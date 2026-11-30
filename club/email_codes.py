@@ -1,4 +1,5 @@
-import secrets
+import logging
+import smtplib
 import uuid
 from datetime import timedelta
 
@@ -9,11 +10,12 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from .models import EmailCode, Membership, PilotInvitation, VerifiedEmail
+from .models import EmailCode, MailDelivery, Membership, PilotInvitation, VerifiedEmail
 
 
 LIFETIME = timedelta(minutes=10)
 COOLDOWN = timedelta(seconds=60)
+logger = logging.getLogger(__name__)
 
 
 class CodeError(Exception):
@@ -36,10 +38,26 @@ def code_digest(challenge, code):
     return fingerprint("club.mail.code", f"{challenge.pk}:{code}")
 
 
+def delivery_code(challenge):
+    # A separate keyed PRF lets the worker reconstruct the same random challenge's
+    # code after a restart. Neither the queue nor a DB backup holds a usable OTP.
+    value = int(fingerprint("club.mail.delivery.v1", str(challenge.pk)), 16)
+    return f"{value % 1000000:06d}"
+
+
+def send_code(challenge):
+    action = "входа в клуб" if challenge.purpose == "login" else "привязки личной почты"
+    if not send_mail(
+        f"Мои кореша — код для {action}",
+        f"Ваш код для {action}: {delivery_code(challenge)}\nОн действует 10 минут с момента запроса. Введите его в том же браузере.",
+        settings.DEFAULT_FROM_EMAIL, [challenge.address],
+    ):
+        raise OSError("Mail delivery failed")
+
+
 def issue(address, purpose, source, member=None):
     now = timezone.now()
     source = fingerprint("club.mail.source", source)
-    code = f"{secrets.randbelow(1000000):06d}"
     with transaction.atomic():
         EmailCode.objects.filter(created__lt=now - timedelta(days=1)).delete()
         recent = EmailCode.objects.filter(created__gte=now - timedelta(hours=1))
@@ -56,22 +74,59 @@ def issue(address, purpose, source, member=None):
             EmailCode.objects.filter(member=member, purpose="backup").update(digest="")
         EmailCode.objects.filter(address=address, purpose=purpose).update(digest="")
         challenge = EmailCode(address=address, purpose=purpose, member=member, source=source)
-        challenge.digest = code_digest(challenge, code) if deliver else ""
+        challenge.digest = code_digest(challenge, delivery_code(challenge)) if deliver else ""
         challenge.save()
-    if deliver:
-        action = "входа в клуб" if purpose == "login" else "привязки личной почты"
+        if deliver and settings.QUEUE_EMAIL:
+            MailDelivery.objects.create(challenge=challenge, available_at=now)
+    if deliver and not settings.QUEUE_EMAIL:
         try:
-            sent = send_mail(
-                f"Мои кореша — код для {action}",
-                f"Ваш код для {action}: {code}\nОн действует 10 минут. Введите его в том же браузере.",
-                settings.DEFAULT_FROM_EMAIL, [address],
-            )
-            if not sent:
-                raise OSError("Mail delivery failed")
+            send_code(challenge)
         except OSError as exc:
+            logger.warning("Synchronous code delivery failed (%s)", type(exc).__name__)
             EmailCode.objects.filter(pk=challenge.pk).update(digest="")
             raise CodeError("Письмо не удалось отправить. Попробуйте ещё раз позже.") from exc
     return str(challenge.pk)
+
+
+def deliver_next():
+    now = timezone.now()
+    # IMMEDIATE transactions serialize claims in SQLite. Release the database
+    # before SMTP I/O. A crashed worker's claim expires automatically.
+    with transaction.atomic():
+        job = MailDelivery.objects.select_related("challenge").filter(available_at__lte=now).order_by("available_at").first()
+        if not job:
+            return False
+        challenge = job.challenge
+        if not challenge.digest or challenge.attempts >= 5 or challenge.created + LIFETIME <= now:
+            job.delete()
+            return True
+        if job.tries >= 4:
+            EmailCode.objects.filter(pk=challenge.pk).update(digest="")
+            job.delete()
+            logger.error("Code delivery exhausted its retries")
+            return True
+        job.tries += 1
+        job.available_at = now + timedelta(seconds=max(90, 5 * settings.EMAIL_TIMEOUT))
+        job.save(update_fields=["tries", "available_at"])
+    claim = MailDelivery.objects.filter(pk=challenge.pk, tries=job.tries)
+    try:
+        send_code(challenge)
+    except OSError as exc:
+        permanent = isinstance(exc, smtplib.SMTPResponseException) and 500 <= exc.smtp_code < 600
+        if isinstance(exc, smtplib.SMTPRecipientsRefused):
+            permanent = bool(exc.recipients) and all(500 <= status < 600 for status, _ in exc.recipients.values())
+        retry_at = timezone.now() + timedelta(seconds=10 * 2 ** (job.tries - 1))
+        if not permanent and job.tries < 4 and retry_at < challenge.created + LIFETIME:
+            claim.update(available_at=retry_at)
+            logger.warning("Retrying code delivery after attempt %d (%s)", job.tries, type(exc).__name__)
+            return True
+        with transaction.atomic():
+            if claim.delete()[0]:
+                EmailCode.objects.filter(pk=challenge.pk).update(digest="")
+        logger.error("Code delivery failed after attempt %d (%s)", job.tries, type(exc).__name__)
+    else:
+        claim.delete()
+    return True
 
 
 def consume(challenge_id, purpose, code, member=None):

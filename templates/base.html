@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b0c10">
   <title>{% block title %}Мои кореша{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'club.css' %}">
+  <link rel="stylesheet" href="{% static 'club.css' %}?v=account-bubble">
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'glass.css' %}?v=wordmarks">
   <link rel="stylesheet" href="{% static 'recruitment.css' %}">
@@ -31,17 +31,20 @@
     {% if user.is_authenticated %}
       <nav class="liquid" aria-label="Навигация {{ active_product.name }}">
       {% if active_product.namespace == 'projects' %}<a data-project-scope href="{% url 'projects:index' %}{% if search_open %}?{{ request.GET.urlencode }}{% endif %}" {% if request.resolver_match.url_name == 'index' %}aria-current="page"{% endif %}>Все проекты</a><a data-project-scope href="{% url 'projects:mine' %}{% if search_open %}?{{ request.GET.urlencode }}{% endif %}" {% if mine %}aria-current="page"{% endif %}>Мои проекты</a>
-      {% else %}<a {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %} href="{% url 'home' %}">Карта</a><a id="nav-directory" {% if request.resolver_match.url_name == 'directory' %}aria-current="page"{% endif %} href="{% url 'directory' %}{% if filtered %}?{{ request.GET.urlencode }}{% endif %}">Каталог</a>{% endif %}
-      <a href="{% url 'account' %}" {% if account_tab %}aria-current="page"{% endif %}>Аккаунт</a>
+      {% else %}<a data-people-view {% if people_view == 'home' %}aria-current="page"{% endif %} href="{% url 'home' %}{% if people_query %}?{{ people_query }}{% endif %}">Карта</a><a data-people-view id="nav-directory" {% if people_view == 'directory' %}aria-current="page"{% endif %} href="{% url 'directory' %}{% if people_query %}?{{ people_query }}{% endif %}">Каталог</a>{% endif %}
       {% if user.is_staff %}<a href="{% url 'admin:index' %}">Админка</a>{% endif %}
       </nav>
+      <div class="mast-actions">
       {% if active_product.namespace == 'projects' %}
       <a id="club-search" class="search-trigger liquid" href="{% if gallery_url %}{{ gallery_url }}{% else %}{% url 'projects:index' %}{% endif %}{% if not search_open %}?search=1{% endif %}" aria-label="Поиск проектов" title="Поиск проектов"{% if gallery_url %} aria-controls="project-search" aria-expanded="{{ search_open|yesno:'true,false' }}"{% endif %}>
       {% else %}
-      <a id="club-search" class="search-trigger liquid" href="{% url 'home' %}?search=1{% if filtered %}&amp;{{ request.GET.urlencode }}{% endif %}" aria-label="Поиск участников" title="Поиск участников" {% if request.resolver_match.url_name == 'home' %}aria-controls="map-search" aria-expanded="{% if search_open %}true{% else %}false{% endif %}"{% endif %}>
+      <a id="club-search" class="search-trigger liquid" href="{% if search_open %}{{ close_search_url }}{% elif open_search_url %}{{ open_search_url }}{% else %}{% url 'home' %}?search=1{% endif %}" aria-label="Поиск участников" title="Поиск участников"{% if people_view %} aria-controls="map-search" aria-expanded="{{ search_open|yesno:'true,false' }}" data-filtered="{{ filtered|yesno:'true,false' }}"{% endif %}>
       {% endif %}
         <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.6"/><path d="m15.4 15.4 5.1 5.1"/></svg>
       </a>
+      <a class="account-trigger search-trigger liquid" href="{% url 'account' %}" aria-label="Аккаунт" title="Аккаунт"{% if account_tab %} aria-current="page"{% endif %}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M4.8 20c.5-4 3.1-6.1 7.2-6.1s6.7 2.1 7.2 6.1"/></svg>
+      </a></div>
     {% else %}<span class="mast-note">Студенческий клуб МАИ</span>{% endif %}
   </div></header>
   <main id="main" class="shell">

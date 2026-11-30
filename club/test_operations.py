@@ -1,0 +1,98 @@
+import re
+from datetime import timedelta
+from smtplib import SMTPDataError
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.management import call_command
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from projects.models import TeamOpening
+from .email_codes import LIFETIME, deliver_next
+from .models import EmailCode, MailDelivery, Membership, PilotInvitation, Profile, Project
+from .search import PAGE_SIZE
+
+
+@override_settings(QUEUE_EMAIL=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class MailWorkerTests(TestCase):
+    address = "worker@mai.education"
+
+    def setUp(self):
+        PilotInvitation.objects.create(email=self.address)
+
+    def request_code(self):
+        return self.client.post(reverse("login"), {"email": self.address})
+
+    def test_retry_after_timeout_and_login_in_requesting_session(self):
+        with patch("club.email_codes.send_mail", side_effect=TimeoutError) as send:
+            self.assertRedirects(self.request_code(), reverse("login_code"))
+            send.assert_not_called()
+            self.assertTrue(deliver_next())
+            self.assertFalse(deliver_next())
+        job = MailDelivery.objects.get()
+        self.assertEqual(job.tries, 1)
+        MailDelivery.objects.update(available_at=timezone.now())
+        call_command("deliver_mail", once=True)
+        self.assertFalse(MailDelivery.objects.exists())
+        code = re.search(r"\b\d{6}\b", mail.outbox[0].body).group()
+        self.client.post(reverse("login_code"), {"code": code})
+        self.assertIn("_auth_user_id", self.client.session)
+        self.assertEqual(EmailCode.objects.get().digest, "")
+
+    def test_reissue_expiry_and_ineligible_address(self):
+        self.request_code()
+        EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
+        self.request_code()
+        self.client.post(reverse("login"), {"email": "unknown@example.org"})
+        self.assertEqual(MailDelivery.objects.count(), 2)
+        call_command("deliver_mail", once=True)
+        self.assertEqual(len(mail.outbox), 1)
+        EmailCode.objects.update(created=timezone.now() - LIFETIME)
+        self.request_code()
+        EmailCode.objects.update(created=timezone.now() - LIFETIME)
+        call_command("deliver_mail", once=True)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_permanent_failure_invalidates_only_failed_challenge(self):
+        self.request_code()
+        with patch("club.email_codes.send_mail", side_effect=SMTPDataError(550, b"rejected")):
+            call_command("deliver_mail", once=True)
+        self.assertEqual(EmailCode.objects.get().digest, "")
+        self.assertFalse(MailDelivery.objects.exists())
+
+
+class MapPageTests(TestCase):
+    def add_profiles(self, start, stop):
+        for index in range(start, stop):
+            user = get_user_model().objects.create(username=f"member-{index}")
+            member = Membership.objects.create(user=user, is_active=True)
+            profile = Profile.objects.create(member=member, name=f"Member {index:03}", study_group="М8О-103БВ-26")
+            project = Project.objects.create(owner=profile, title=f"Project {index}")
+            TeamOpening.objects.create(project=project, role="Engineer")
+
+    def test_map_query_budget_and_filtering_across_pages(self):
+        self.add_profiles(0, 12)
+        self.client.force_login(get_user_model().objects.get(username="member-0"))
+        with CaptureQueriesContext(connection) as small:
+            self.client.get(reverse("home"))
+        self.add_profiles(12, 125)
+        with CaptureQueriesContext(connection) as large:
+            page = self.client.get(reverse("home"))
+        self.assertEqual(len(small), len(large))
+        self.assertLessEqual(len(large), 20)
+        self.assertEqual(len(page.context["people"]), PAGE_SIZE)
+        self.assertEqual(page.context["page"].paginator.count, 125)
+        self.assertContains(page, 'aria-label="Следующая страница"')
+        next_page = self.client.get(reverse("directory"), {"page": 2})
+        self.assertEqual(next_page.context["matches"][0]["person"].name, f"Member {PAGE_SIZE:03}")
+        for view in ("home", "directory"):
+            result = self.client.get(reverse(view), {"q": "member 124"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+            self.assertEqual([r["person"].name for r in result.context["matches"]], ["Member 124"])
+            if view == "home":
+                self.assertContains(result, 'id="map-people"')
+                self.assertEqual({p["name"] for p in result.context["people"]}, {"Member 000", "Member 124"})

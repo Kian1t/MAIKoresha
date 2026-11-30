@@ -1,18 +1,22 @@
-{% extends "base.html" %}
+{% extends "people_browse.html" %}
+{% load static %}
 {% block title %}Каталог участников · Мои кореша{% endblock %}
-{% block content %}
-<section class="hero"><div class="hero-copy"><h1>Каталог <em>участников</em></h1><p>Найдите человека для проекта по его навыкам и работам.</p></div></section>
-<div class="actions"><a class="button outline" href="{% url 'home' %}?search=1{% if filtered %}&amp;{{ request.GET.urlencode }}{% endif %}">Фильтры на карте</a><a class="text-link" href="{% url 'find_people' %}{% if filtered %}?{{ request.GET.urlencode }}{% endif %}">Поиск по опыту</a>{% if filtered %}<a class="text-link" href="{% url 'directory' %}">Показать всех</a>{% endif %}</div>
-<section><div class="section-title"><h2>Участники</h2><span class="count">{{ matches|length }}</span></div>
-<div class="cards">{% for result in matches %}{% with profile=result.person %}
-<article class="person-card">
-  <div class="id-row"><div class="avatar {% cycle '' 'clay' 'pine' %}" aria-hidden="true">{{ profile.initials }}</div>
-  <div><h3><a href="{% url 'person' profile.pk %}">{{ profile.name }}</a></h3><p class="muted">{{ profile.study_group }}</p></div></div>
-  <div class="tags">{% for skill in profile.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>
-  {% if profile.in_project %}<span class="team-badge">В команде проекта</span>{% endif %}
-  {% if profile.preview_projects %}<details class="project-peek"><summary>МАИ Projects · {{ profile.preview_projects|length }}</summary>
-  {% for project in profile.preview_projects %}{% include "projects/compact_card.html" %}{% endfor %}</details>{% endif %}
-</article>{% endwith %}
-{% empty %}<div class="empty"><h3>Пока никого не нашли</h3><p>Попробуйте другой навык или посмотрите весь каталог.</p><a class="button outline" href="{% url 'directory' %}">Сбросить фильтр</a></div>
-{% endfor %}</div></section>
+{% block body_class %}directory-page{% endblock %}
+{% block people_assets %}<script defer src="{% static 'directory-size.js' %}"></script>{% endblock %}
+{% block people_content %}
+<section class="directory-content" aria-labelledby="directory-title">
+  <header class="directory-heading"><h1 id="directory-title">Каталог участников</h1>
+    <div class="directory-toolbar">
+      <output id="directory-count" aria-live="polite">Найдено участников: {{ page.paginator.count }}</output>
+      <fieldset class="card-sizes">
+        <legend class="visually-hidden">Размер карточек</legend>
+        <label><input type="radio" name="card-size" value="compact"><span>Компактные</span></label>
+        <label><input type="radio" name="card-size" value="medium" checked><span>Средние</span></label>
+        <label><input type="radio" name="card-size" value="large"><span>Крупные</span></label>
+      </fieldset>
+    </div>
+  </header>
+  <div id="directory-results">{% include "directory_cards.html" %}</div>
+  {% include "people_pages.html" %}
+</section>
 {% endblock %}

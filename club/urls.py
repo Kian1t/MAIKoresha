@@ -3,7 +3,7 @@ from django.urls import path
 from . import recruiting, views
 
 urlpatterns = [
-    path("find/", recruiting.find_people, name="find_people"),
+    path("find/", views.directory, {"open_search": True}, name="find_people"),
     path("find/map-results/", recruiting.map_results, name="map_results"),
     path("find/suggest/", recruiting.suggest_skill, name="suggest_skill"),
     path("me/experience/new/", recruiting.edit_job, name="add_job"),

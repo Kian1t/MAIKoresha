@@ -211,6 +211,9 @@ input[type="checkbox"] { width: 1.05rem; height: 1.05rem; accent-color: var(--ac
 .mast .nav-out { border: none; }
 .mast-inner:has(.search-trigger) { display:grid; grid-template-columns:1fr auto 1fr; }
 .mast .logo { justify-self:start; }
+.mast-actions { display:flex; align-items:center; justify-self:end; gap:.55rem; }
+.account-trigger[aria-current="page"] { outline:1px solid #aeb9ca; }
+#club-search[data-filtered="true"]::after { content:""; position:absolute; top:5px; right:5px; width:7px; height:7px; border-radius:50%; background:#abcfff; }
 .search-trigger { justify-self:end; display:grid; place-items:center; width:44px; height:44px; border-radius:50%; border:1px solid #ffffff26; background:var(--glass); box-shadow:var(--rim); }
 .search-trigger:hover, .search-trigger[aria-expanded="true"] { background-color:#34363d; }
 h1, h2, h3 { font-weight: 580; letter-spacing: -.045em; }
@@ -223,6 +226,6 @@ h1, h2, h3 { font-weight: 580; letter-spacing: -.045em; }
 @media(max-width: 700px) {
   .mast { padding:0; }
   .mast-inner:has(.search-trigger) { grid-template-columns:1fr auto; gap:.4rem; }
-  .mast-inner .search-trigger { grid-column:2; grid-row:1; }
+  .mast-inner .mast-actions { grid-column:2; grid-row:1; }
   .mast-inner nav { grid-column:1 / -1; grid-row:2; justify-self:center; }
 }

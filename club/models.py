@@ -68,6 +68,12 @@ class EmailCode(models.Model):
     source = models.CharField(max_length=64, db_index=True)
 
 
+class MailDelivery(models.Model):
+    challenge = models.OneToOneField(EmailCode, primary_key=True, on_delete=models.CASCADE)
+    available_at = models.DateTimeField(db_index=True)
+    tries = models.PositiveSmallIntegerField(default=0)
+
+
 class LinkedAccount(models.Model):
     class Provider(models.TextChoices):
         GITHUB = "github", "GitHub"

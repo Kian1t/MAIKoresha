@@ -1,5 +1,4 @@
 (() => {
-  const people = JSON.parse(document.getElementById("map-people").textContent);
   const stage = document.getElementById("star-stage");
   const canvas = document.getElementById("connections");
   const lines = canvas.getContext("2d");
@@ -77,107 +76,115 @@
   card.addEventListener("focusout", e => {
     if (e.relatedTarget && e.relatedTarget !== selected?.el && !card.contains(e.relatedTarget)) closeCard();
   });
-  const self = people.find(person => person.self);
-  const key = p => JSON.stringify([p.year, p.group.toLocaleLowerCase("ru")]);
-  const groups = new Map();
-  for (const person of people) {
-    const id = key(person);
-    if (!groups.has(id)) groups.set(id, {people: [], year: person.year, group: person.group, label: person.group_label});
-    groups.get(id).people.push(person);
-  }
-  const own = groups.get(key(self));
-  const rest = [...groups.values()].filter(g => g !== own).sort((a,b) =>
-    (a.year ?? 99) - (b.year ?? 99) || a.group.localeCompare(b.group, "ru"));
-  const nodes = [], edges = [];
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  function node(x, y, el, fixed=false) {
-    layer.append(el);
-    const item = {x, y, el, fixed, phase: nodes.length * golden};
-    nodes.push(item);
-    return item;
-  }
+  let nodes, edges, ordered, extentY, terrainWidth, terrainHeight;
+  function loadPeople() {
+    closeCard();
+    layer.replaceChildren();
+    const people = JSON.parse(document.getElementById("map-people").textContent);
+    const self = people.find(person => person.self);
+    const key = p => JSON.stringify([p.year, p.group.toLocaleLowerCase("ru")]);
+    const groups = new Map();
+    for (const person of people) {
+      const id = key(person);
+      if (!groups.has(id)) groups.set(id, {people: [], year: person.year, group: person.group, label: person.group_label});
+      groups.get(id).people.push(person);
+    }
+    const own = groups.get(key(self));
+    const rest = [...groups.values()].filter(g => g !== own).sort((a,b) =>
+      (a.year ?? 99) - (b.year ?? 99) || a.group.localeCompare(b.group, "ru"));
+    nodes = [];
+    edges = [];
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    function node(x, y, el, fixed=false) {
+      layer.append(el);
+      const item = {x, y, el, fixed, phase: nodes.length * golden};
+      nodes.push(item);
+      return item;
+    }
 
-  // Put the viewer at the origin. Reserve more space for larger groups.
-  const ordered = [own, ...rest];
-  const radii = ordered.map(g => 65 + 40 * Math.sqrt(g.people.length));
-  const totalWeight = radii.slice(1).reduce((sum, r) => sum + r, 0);
-  const orbit = Math.max(290, totalWeight / Math.PI * 1.45, radii[0] + Math.max(...radii) + 80);
-  let arc = 0;
-  const previousGroup = new Map();
-  const palette = [253, 209, 23, 311, 77, 190, 347];
-  for (const [i, group] of ordered.entries()) {
-    const ownGroup = i === 0;
-    group.hue = ownGroup ? 166 : palette[(i - 1) % palette.length];
-    group.members = [];
-    const angle = -.64 + 2 * Math.PI * arc / (totalWeight || 1);
-    arc += ownGroup ? 0 : radii[i];
-    const cx = ownGroup ? -69 : orbit * Math.cos(angle);
-    const cy = ownGroup ? -52 : orbit * Math.sin(angle);
-    const label = document.createElement("span");
-    label.className = "map-label";
-    label.style.setProperty("--territory-hue", group.hue);
-    label.textContent = group.label || "";
-    label.title = group.group;
-    label.setAttribute("aria-label", group.group);
-    label.hidden = !group.group;
-    const hub = node(cx, cy, label, true);
-    group.hub = hub;
-    if (group.group && group.year) {
-      if (previousGroup.has(group.year)) edges.push([previousGroup.get(group.year), hub]);
-      previousGroup.set(group.year, hub);
+    // Put the viewer at the origin. Reserve more space for larger groups.
+    ordered = [own, ...rest];
+    const radii = ordered.map(g => 65 + 40 * Math.sqrt(g.people.length));
+    const totalWeight = radii.slice(1).reduce((sum, r) => sum + r, 0);
+    const orbit = Math.max(290, totalWeight / Math.PI * 1.45, radii[0] + Math.max(...radii) + 80);
+    let arc = 0;
+    const previousGroup = new Map();
+    const palette = [253, 209, 23, 311, 77, 190, 347];
+    for (const [i, group] of ordered.entries()) {
+      const ownGroup = i === 0;
+      group.hue = ownGroup ? 166 : palette[(i - 1) % palette.length];
+      group.members = [];
+      const angle = -.64 + 2 * Math.PI * arc / (totalWeight || 1);
+      arc += ownGroup ? 0 : radii[i];
+      const cx = ownGroup ? -69 : orbit * Math.cos(angle);
+      const cy = ownGroup ? -52 : orbit * Math.sin(angle);
+      const label = document.createElement("span");
+      label.className = "map-label";
+      label.style.setProperty("--territory-hue", group.hue);
+      label.textContent = group.label || "";
+      label.title = group.group;
+      label.setAttribute("aria-label", group.group);
+      label.hidden = !group.group;
+      const hub = node(cx, cy, label, true);
+      group.hub = hub;
+      if (group.group && group.year) {
+        if (previousGroup.has(group.year)) edges.push([previousGroup.get(group.year), hub]);
+        previousGroup.set(group.year, hub);
+      }
+      const peers = group.people.filter(p => !p.self);
+      for (const person of group.people) {
+        const j = peers.indexOf(person);
+        const radius = 65 + 40 * Math.sqrt(j + 1);
+        const theta = 2.7 + j * golden;
+        const link = document.createElement("button");
+        link.type = "button";
+        link.setAttribute("aria-controls", "star-card");
+        link.setAttribute("aria-haspopup", "dialog");
+        link.setAttribute("aria-expanded", "false");
+        link.className = "map-star " + (person.self ? "self" : ownGroup ? "peer" : "other");
+        link.style.setProperty("--territory-hue", group.hue);
+        const caption = document.createElement("span");
+        caption.className = "star-name";
+        caption.textContent = person.self ? "Вы" : person.name;
+        link.setAttribute("aria-label", person.self ? "Вы · " + person.name : person.name + " · " + person.group);
+        link.title = person.name;
+        const core = document.createElement("i");
+        core.className = "star-core";
+        link.append(core, caption);
+        const item = node(person.self ? 0 : cx + radius*Math.cos(theta), person.self ? 0 : cy + radius*Math.sin(theta), link, person.self);
+        item.person = person;
+        group.members.push(item);
+        if (group.group) edges.push([hub, item]);
+        link.addEventListener("click", () => openCard(item, person));
+        link.addEventListener("pointerenter", event => {
+          if (event.pointerType === "mouse") openCard(item, person, false);
+        });
+        link.addEventListener("pointerleave", () => {
+          if (selected === item) leavePreview();
+        });
+        link.addEventListener("focus", () => {
+          if (link.matches(":focus-visible") && (item.sx < 35 || item.sx > w-35 || item.sy < 55 || item.sy > h-55)) {
+            moveCamera(zoom, -item.x * factor(), -item.y * factor());
+          }
+        });
+      }
     }
-    const peers = group.people.filter(p => !p.self);
-    for (const person of group.people) {
-      const j = peers.indexOf(person);
-      const radius = 65 + 40 * Math.sqrt(j + 1);
-      const theta = 2.7 + j * golden;
-      const link = document.createElement("button");
-      link.type = "button";
-      link.setAttribute("aria-controls", "star-card");
-      link.setAttribute("aria-haspopup", "dialog");
-      link.setAttribute("aria-expanded", "false");
-      link.className = "map-star " + (person.self ? "self" : ownGroup ? "peer" : "other");
-      link.style.setProperty("--territory-hue", group.hue);
-      const caption = document.createElement("span");
-      caption.className = "star-name";
-      caption.textContent = person.self ? "Вы" : person.name;
-      link.setAttribute("aria-label", person.self ? "Вы · " + person.name : person.name + " · " + person.group);
-      link.title = person.name;
-      const core = document.createElement("i");
-      core.className = "star-core";
-      link.append(core, caption);
-      const item = node(person.self ? 0 : cx + radius*Math.cos(theta), person.self ? 0 : cy + radius*Math.sin(theta), link, person.self);
-      item.person = person;
-      group.members.push(item);
-      if (group.group) edges.push([hub, item]);
-      link.addEventListener("click", () => openCard(item, person));
-      link.addEventListener("pointerenter", event => {
-        if (event.pointerType === "mouse") openCard(item, person, false);
-      });
-      link.addEventListener("pointerleave", () => {
-        if (selected === item) leavePreview();
-      });
-      link.addEventListener("focus", () => {
-        if (link.matches(":focus-visible") && (item.sx < 35 || item.sx > w-35 || item.sy < 55 || item.sy > h-55)) {
-          moveCamera(zoom, -item.x * factor(), -item.y * factor());
-        }
-      });
+    for (const [year, hub] of previousGroup) {
+      const next = ordered.find(g => g.year === year + 1);
+      if (next) edges.push([hub, next.hub]);
     }
+    buildTerritories(ordered);
+
+    const extentX=Math.max(180,...nodes.map(n=>Math.abs(n.x)+44));
+    extentY=Math.max(130,...nodes.map(n=>Math.abs(n.y)+35));
+    terrainWidth = Math.max(extentX, ...ordered.map(group => group.extentX + 10));
+    terrainHeight = Math.max(extentY, ...ordered.map(group => group.extentY + 10));
   }
-  for (const [year, hub] of previousGroup) {
-    const next = ordered.find(g => g.year === year + 1);
-    if (next) edges.push([hub, next.hub]);
-  }
-  buildTerritories(ordered);
 
   let w=1,h=1, zoom=1, panX=0,panY=0,t=0, frame=0;
   let cameraMove = null;
   let lastTerrainView = "";
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const extentX=Math.max(180,...nodes.map(n=>Math.abs(n.x)+44));
-  const extentY=Math.max(130,...nodes.map(n=>Math.abs(n.y)+35));
-  const terrainWidth = Math.max(extentX, ...ordered.map(group => group.extentX + 10));
-  const terrainHeight = Math.max(extentY, ...ordered.map(group => group.extentY + 10));
   function factor(){ return zoom*Math.min(1.35,(w*.48)/terrainWidth,(h*.37)/extentY,(h*.48)/terrainHeight); }
   function draw(){
     lines.clearRect(0,0,w,h);
@@ -282,6 +289,13 @@
     if(drag && e.pointerId===drag.id){panX=e.clientX-drag.x;panY=e.clientY-drag.y;draw();}
   });
   stage.addEventListener("lostpointercapture",()=>{drag=null;stage.classList.remove("dragging");});
+  loadPeople();
+  document.addEventListener("map:page", () => {
+    loadPeople();
+    lastTerrainView = "";
+    moveCamera(1, 0, 0);
+    draw();
+  });
   new ResizeObserver(resize).observe(stage);
   document.addEventListener("visibilitychange",motion);
   reduced.addEventListener("change",motion);resize();motion();

@@ -1,0 +1,46 @@
+name: maikoresha
+x-app: &app
+  image: maikoresha:${APP_RELEASE:-local}
+  build: .
+  env_file: ${APP_ENV_FILE:-.env}
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  environment:
+    DJANGO_ENV: production
+    DJANGO_DB_PATH: /data/db.sqlite3
+  volumes:
+    - data:/data
+    - backups:/backups
+
+services:
+  release:
+    <<: *app
+    command: ["sh", "-ec", "python manage.py check --deploy && python manage.py migrate --noinput"]
+    restart: "no"
+  web:
+    <<: *app
+    depends_on:
+      release:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; host=os.environ['DJANGO_ALLOWED_HOSTS'].split(',')[0].strip(); r=u.urlopen(u.Request('http://127.0.0.1:8000/login/',headers={'Host':host,'X-Forwarded-Proto':'https'}),timeout=4); assert r.status==200"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  mail:
+    <<: *app
+    depends_on:
+      release:
+        condition: service_completed_successfully
+    command: ["python", "manage.py", "deliver_mail"]
+    restart: unless-stopped
+
+volumes:
+  data:
+  backups:

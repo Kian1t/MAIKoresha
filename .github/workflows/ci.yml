@@ -1,0 +1,62 @@
+name: Verify and deploy
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Tests and migration drift
+        env:
+          DJANGO_ENV: development
+        run: |
+          python manage.py makemigrations --check --dry-run
+          python manage.py test
+      - name: Build and verify the Compose release
+        run: |
+          cp .env.example .env
+          echo "DJANGO_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_hex(40))')" >> .env
+          echo 'SMTP_HOST=smtp.example.org' >> .env
+          echo 'SMTP_FROM=club@example.org' >> .env
+          APP_ENV_FILE="$PWD/.env" sh ops/deploy.sh
+          export APP_RELEASE="$(git rev-parse HEAD)"
+          docker compose exec -T -e DJANGO_HSTS_SUBDOMAINS=1 -e DJANGO_HSTS_PRELOAD=1 web python manage.py check --deploy --fail-level WARNING
+          curl --fail --silent --show-error -H 'Host: club.example.org' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/static/club.css -o /dev/null
+          docker compose exec -T web python manage.py backup_db --directory /backups
+      - if: failure()
+        run: docker compose logs --tail=80
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: production-deploy
+    steps:
+      - name: Deploy verified revision
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" sh -s -- "$GITHUB_SHA" <<'REMOTE'
+          set -eu
+          cd /srv/maikoresha
+          exec 9>"$HOME/.maikoresha-deploy.lock"
+          flock -x 9
+          git fetch origin main
+          [ "$(git rev-parse FETCH_HEAD)" = "$1" ] || exit 0
+          git checkout --detach "$1"
+          APP_ENV_FILE=/etc/maikoresha.env APP_RELEASE="$1" sh ops/deploy.sh
+          REMOTE

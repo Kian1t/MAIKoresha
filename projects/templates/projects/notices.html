@@ -5,6 +5,7 @@
     {% include "projects/notice.html" with project=team_notices.0.0 role=team_notices.0.1 %}
     {% if team_notices|length > 1 %}<details class="more-notices"><summary>Ещё {{ team_notices|length|add:"-1" }}</summary><div>
       {% for project,role in team_notices|slice:"1:" %}{% include "projects/notice.html" %}{% endfor %}
+      {% if has_more_notices %}<a class="text-link" href="{% url 'projects:index' %}?recruiting=1">Все проекты с набором</a>{% endif %}
     </div></details>{% endif %}
   </div>
 </section>{% endif %}

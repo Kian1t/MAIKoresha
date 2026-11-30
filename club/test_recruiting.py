@@ -45,6 +45,26 @@ class RecruitingTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get(reverse("map_results")).status_code, 302)
 
+    def test_map_and_directory_navigation_preserve_filters_and_panel_state(self):
+        query = {"skill": ["python", "sql"], "q": "Алёна", "search": "0"}
+        for route in ("directory", "home"):
+            page = self.client.get(reverse(route), query)
+            self.assertFalse(page.context["search_open"])
+            self.assertEqual([row["person"] for row in page.context["matches"]], [self.profile])
+            self.assertEqual(page.context["open_search_url"], reverse(route, query={**query, "search": "1"}))
+            for other in ("home", "directory"):
+                self.assertContains(page, f'href="{reverse(other, query=query).replace("&", "&amp;")}"')
+            self.assertContains(page, 'aria-label="Аккаунт"')
+            self.assertNotContains(page, "Фильтры на карте")
+        partial = self.client.get(reverse("directory"), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertContains(partial, 'class="map-catalog"')
+        self.assertContains(partial, 'class="cards people-grid"')
+        self.assertContains(partial, self.profile.name, count=2)
+        self.assertNotContains(partial, 'id="club-search"')
+        self.assertNotContains(partial, "Борис")
+        self.assertIn("X-Requested-With", partial.headers["Vary"])
+        self.assertTrue(self.client.get(reverse("find_people")).context["search_open"])
+
     def test_group_and_year_filters_combine_with_experience_and_legacy_course(self):
         self.profile.study_group = "М8О · 2 курс"
         self.profile.save()

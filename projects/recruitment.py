@@ -39,11 +39,13 @@ def attach_project_cards(profiles, member):
 
 def recruitment_feed(member):
     if member.project_alerts == Membership.ProjectAlerts.OFF:
-        return []
+        return {"team_notices": [], "has_more_notices": False}
     roles = TeamOpening.objects.filter(closed=False, project__in=published_projects()).exclude(
         project__owner__member=member,
     ).exclude(project__contributions__profile__member=member)
     if member.project_alerts == Membership.ProjectAlerts.MATCH:
         roles = roles.filter(skills__profile__member=member).distinct()
     roles = roles.select_related("project__owner__member").prefetch_related("skills", author_links("project__owner__member__linked_accounts"))
-    return [(role.project, role) for role in roles.order_by("-pk")]
+    limit = 8
+    latest = list(roles.order_by("-pk")[:limit + 1])
+    return {"team_notices": [(role.project, role) for role in latest[:limit]], "has_more_notices": len(latest) > limit}

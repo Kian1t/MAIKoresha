@@ -18,11 +18,6 @@ def skill_key(name):
 
 
 @member_only
-def find_people(request, member):
-    return render(request, "find.html", search_context(request.GET))
-
-
-@member_only
 def map_results(request, member):
     return render(request, "map_results.html", search_context(request.GET))
 

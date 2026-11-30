@@ -1,10 +1,11 @@
-import re
-
-from django.db.models import Exists, OuterRef, Prefetch
+from django.core.paginator import Paginator
+from django.db.models import Aggregate, Count, Exists, Func, IntegerField, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from .experience import month_index, total_months
 from .groups import parse_group
-from .models import Contribution, Profile, Project, Skill
+from .models import Contribution, Profile, Project, Skill, WorkExperience
 
 
 EXPERIENCE = {
@@ -24,30 +25,32 @@ def published_profiles():
     )
 
 
-def year_of_study(profile):
-    if profile.group_info:
-        return profile.group_info.course
-    if profile.study_year:
-        return profile.study_year
-    match = re.search(r"\b([1-6])(?:-й)?\s*курс\b|\bкурс\s*([1-6])\b", profile.study_group, re.I)
-    return int(match.group(1) or match.group(2)) if match else None
+PAGE_SIZE = 36
 
 
-def months_worked(jobs, today):
-    """Count calendar months once, including both endpoints."""
-    def month(date):
-        return date.year * 12 + date.month
+def filter_words(people, words):
+    for word in dict.fromkeys(words):
+        jobs = WorkExperience.objects.filter(profile_id=OuterRef("pk")).filter(
+            Q(role__casefold__contains=word) | Q(organization__casefold__contains=word) | Q(description__casefold__contains=word)
+        )
+        skills = Skill.objects.filter(profile=OuterRef("pk"), name__casefold__contains=word)
+        credits = Contribution.objects.filter(profile_id=OuterRef("pk"), project__title__casefold__contains=word,
+            project__owner__member__is_active=True, project__owner__member__user__is_active=True)
+        people = people.filter(Q(name__casefold__contains=word) | Q(study_group__casefold__contains=word) | Q(desired_role__casefold__contains=word)
+                               | Exists(jobs) | Exists(skills) | Exists(credits))
+    return people
 
-    total = 0
-    last = 0
-    for job in sorted(jobs, key=lambda item: item.start):
-        end = month(job.end or today)
-        total += max(0, end - max(month(job.start), last + 1) + 1)
-        last = max(last, end)
-    return total
+
+def filter_experience(people, level, today):
+    _, minimum, maximum = EXPERIENCE[level]
+    jobs = WorkExperience.objects.filter(profile_id=OuterRef("pk")).order_by().values("profile_id").annotate(
+        months=Aggregate("start", Coalesce("end", Value(today)), function="club_work_months", output_field=IntegerField()),
+    )
+    people = people.alias(months=Coalesce(Subquery(jobs.values("months")), 0)).filter(months__gte=minimum)
+    return people if maximum is None else people.filter(months__lte=maximum)
 
 
-def search_context(params, people=None):
+def search_context(params):
     selected = set(filter(None, params.getlist("skill")))
     query = params.get("q", "").strip()[:150]
     query_group = parse_group(query)
@@ -64,50 +67,47 @@ def search_context(params, people=None):
     institutes, programs, admissions = set(), {}, set()
     year = params.get("year", "")
     groups = {}
-    _, minimum, maximum = EXPERIENCE.get(level, ("", 0, None))
-    today = timezone.localdate()
-    matches = []
-    if people is None:
-        people = published_profiles().prefetch_related("jobs")
-    for person in people:
-        info = person.group_info
-        group_name = info.code if info else " ".join(person.study_group.split())
+    people = published_profiles()
+    eligible_groups = []
+    for raw in people.order_by().values_list("study_group", flat=True).distinct():
+        info = parse_group(raw)
+        name = info.code if info else " ".join(raw.split())
         if info:
             institutes.add(info.institute)
             programs[info.program] = info.education
             admissions.add(info.admission_year)
-        if group_name:
-            groups.setdefault(group_name.casefold(), group_name)
-        if group and group.casefold() != group_name.casefold():
-            continue
-        if institute and (not info or institute != str(info.institute)):
-            continue
-        if program and (not info or program != info.program):
-            continue
-        if admission and (not info or admission != str(info.admission_year)):
-            continue
-        if year and str(year_of_study(person) or "") != year:
-            continue
-        if opportunity and opportunity != person.opportunity:
-            continue
-        skills = list(person.skills.all())
-        if not selected.issubset(skill.slug for skill in skills):
-            continue
+        if name:
+            groups.setdefault(name.casefold(), name)
+        if ((not group or group.casefold() == name.casefold())
+                and (not institute or info and institute == str(info.institute))
+                and (not admission or info and admission == str(info.admission_year))
+                and (not program or info and program == info.program)):
+            eligible_groups.append(raw)
+    if group or institute or program or admission:
+        people = people.filter(study_group__in=eligible_groups)
+    if year:
+        if year not in {"1", "2", "3", "4", "5", "6"}:
+            people = people.none()
+        else:
+            people = people.alias(course=Func("study_group", "study_year", function="club_study_course",
+                                               output_field=IntegerField())).filter(course=int(year))
+    if opportunity:
+        people = people.filter(opportunity=opportunity)
+    if selected:
+        membership = Profile.skills.through.objects.filter(profile_id=OuterRef("pk"), skill__slug__in=selected)
+        people = people.filter(Exists(membership.values("profile_id").annotate(n=Count("pk")).filter(n=len(selected))))
+    today = timezone.localdate()
+    if level in EXPERIENCE:
+        people = filter_experience(people, level, today)
+    people = filter_words(people, words)
+    page = Paginator(people.prefetch_related("jobs"), PAGE_SIZE).get_page(params.get("page"))
+    matches = []
+    for person in page:
         jobs = list(person.jobs.all())
-        months = months_worked(jobs, today)
-        if months < minimum or (maximum is not None and months > maximum):
-            continue
-        if words:
-            terms = [person.name, person.study_group, person.desired_role, *(s.name for s in skills)]
-            for job in jobs:
-                terms.extend([job.role, job.organization, job.description])
-            terms.extend(item.project.title for item in person.contributions.all())
-            haystack = " ".join(terms).casefold()
-            if not all(word in haystack for word in words):
-                continue
+        months = total_months((month_index(job.start), month_index(job.end or today)) for job in jobs)
         matches.append({"person": person, "months": months, "job": jobs[0] if jobs else None})
     return {
-        "matches": matches, "selected": selected, "skills": Skill.objects.order_by("category", "name"),
+        "matches": matches, "page": page, "selected": selected, "skills": Skill.objects.order_by("category", "name"),
         "opportunity": opportunity, "opportunities": Profile.OPPORTUNITIES,
         "query": query, "level": level, "levels": [(key, value[0]) for key, value in EXPERIENCE.items()],
         "group": groups.get(group.casefold(), group), "study_groups": sorted(groups.values(), key=str.casefold),

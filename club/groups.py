@@ -43,3 +43,13 @@ def legacy_map_label(value):
     # A partial group number can still label an old territory. A course alone cannot.
     match = re.search(r"(?:^|[-\s])([1-6][0-9]{2})(?:\D|$)", value)
     return match.group(1) if match else ""
+
+
+def study_course(group, year):
+    info = parse_group(group)
+    if info:
+        return info.course
+    if year:
+        return year
+    match = re.search(r"\b([1-6])(?:-й)?\s*курс\b|\bкурс\s*([1-6])\b", group, re.I)
+    return int(match.group(1) or match.group(2)) if match else None

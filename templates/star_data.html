@@ -1,0 +1,3 @@
+<div id="star-data" hidden>{{ people|json_script:"map-people" }}
+{% for project in project_cards %}<template id="map-project-{{ project.pk }}">{% include "projects/compact_card.html" %}</template>{% endfor %}
+</div>

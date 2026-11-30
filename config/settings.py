@@ -6,7 +6,13 @@ from django.core.management.utils import get_random_secret_key
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+ENVIRONMENT = os.getenv("DJANGO_ENV", "development" if os.getenv("DJANGO_DEBUG") == "1" else "production")
+if ENVIRONMENT not in {"development", "production"}:
+    raise ImproperlyConfigured("DJANGO_ENV must be development or production.")
+PRODUCTION = ENVIRONMENT == "production"
+if PRODUCTION and os.getenv("DJANGO_DEBUG") == "1":
+    raise ImproperlyConfigured("Disable DJANGO_DEBUG in production.")
+DEBUG = not PRODUCTION
 DEMO_MODE = DEBUG and os.environ.get("CLUB_DEMO") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
@@ -21,6 +27,8 @@ if not SECRET_KEY:
     SECRET_KEY = secret_path.read_text(encoding="utf-8")
 
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if host.strip()]
+if PRODUCTION and (not os.getenv("DJANGO_ALLOWED_HOSTS") or not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
+    raise ImproperlyConfigured("Set DJANGO_ALLOWED_HOSTS to your production hostnames.")
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 INSTALLED_APPS = [
@@ -30,6 +38,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    *(["whitenoise.middleware.WhiteNoiseMiddleware"] if PRODUCTION else []),
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -50,7 +59,7 @@ TEMPLATES = [{
 }]
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.sqlite3",
-    "NAME": BASE_DIR / ("demo.sqlite3" if DEMO_MODE else "db.sqlite3"),
+    "NAME": BASE_DIR / (os.getenv("DJANGO_DEMO_DB_PATH", "demo.sqlite3") if DEMO_MODE else os.getenv("DJANGO_DB_PATH", "db.sqlite3")),
     "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
 }}
 LOGIN_URL = "login"
@@ -59,12 +68,20 @@ LOGIN_REDIRECT_URL = "home"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_REFERRER_POLICY = "same-origin"
+SECURE_SSL_REDIRECT = PRODUCTION
+SECURE_HSTS_SECONDS = 31536000 if PRODUCTION else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = PRODUCTION and os.getenv("DJANGO_HSTS_SUBDOMAINS") == "1"
+SECURE_HSTS_PRELOAD = SECURE_HSTS_INCLUDE_SUBDOMAINS and os.getenv("DJANGO_HSTS_PRELOAD") == "1"
+TRUST_PROXY = PRODUCTION and os.getenv("DJANGO_TRUST_PROXY_HTTPS") == "1"
+if TRUST_PROXY:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = [s.strip() for s in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if s.strip()]
 LANGUAGE_CODE = "ru"
 TIME_ZONE = "Europe/Moscow"
 USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
-STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_ROOT = BASE_DIR / os.getenv("DJANGO_STATIC_ROOT", "staticfiles")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 MAI_EMAIL_DOMAIN = os.getenv("MAI_EMAIL_DOMAIN", "mai.education").strip().lower()
@@ -74,11 +91,23 @@ EMAIL_HOST_USER = os.getenv("SMTP_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 EMAIL_USE_SSL = os.getenv("SMTP_SSL") == "1"
 EMAIL_USE_TLS = os.getenv("SMTP_TLS", "0" if EMAIL_USE_SSL else "1") == "1"
-EMAIL_TIMEOUT = 10
+EMAIL_TIMEOUT = int(os.getenv("SMTP_TIMEOUT", "10"))
+if not 1 <= EMAIL_TIMEOUT <= 60 or (EMAIL_USE_SSL and EMAIL_USE_TLS):
+    raise ImproperlyConfigured("Set SMTP_TIMEOUT to 1–60 seconds and choose at most one of TLS and SSL.")
+QUEUE_EMAIL = os.getenv("QUEUE_EMAIL", "1" if PRODUCTION else "0") == "1"
 DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM", EMAIL_HOST_USER or "club@localhost")
 EMAIL_BACKEND = ("django.core.mail.backends.filebased.EmailBackend" if DEBUG and not EMAIL_HOST
                  else "django.core.mail.backends.smtp.EmailBackend")
 EMAIL_FILE_PATH = BASE_DIR / ".local-mail"
+LOGGING = {
+    "version": 1, "disable_existing_loggers": False,
+    "formatters": {"standard": {"format": "{asctime} {levelname} {name} {message}", "style": "{"}},
+    "handlers": {"stderr": {"class": "logging.StreamHandler", "formatter": "standard"}},
+    "loggers": {
+        "django": {"handlers": ["stderr"], "level": "INFO", "propagate": False},
+        "club": {"handlers": ["stderr"], "level": "INFO", "propagate": False},
+    },
+}
 GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "")
 GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "")
 GITHUB_CALLBACK_URL = os.getenv("GITHUB_CALLBACK_URL", "")

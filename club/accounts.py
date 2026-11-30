@@ -1,3 +1,5 @@
+from ipaddress import ip_address
+
 from django import forms
 from django.conf import settings
 from django.contrib import messages
@@ -28,7 +30,13 @@ class CodeForm(forms.Form):
 
 
 def begin(request, address, purpose, member):
-    key = issue(address, purpose, request.META.get("REMOTE_ADDR", ""), member)
+    source = request.META.get("REMOTE_ADDR", "")
+    if settings.TRUST_PROXY and request.headers.get("X-Real-IP"):
+        try:
+            source = str(ip_address(request.headers["X-Real-IP"]))
+        except ValueError:
+            pass
+    key = issue(address, purpose, source, member)
     request.session[purpose + "_code"] = key
 
 

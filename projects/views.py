@@ -19,7 +19,7 @@ from .search import gallery_search
 
 @member_only
 def notices(request, member):
-    return render(request, "projects/notices.html", {"member": member, "team_notices": recruitment_feed(member)})
+    return render(request, "projects/notices.html", {"member": member, **recruitment_feed(member)})
 
 
 @member_only

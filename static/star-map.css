@@ -1,50 +1,5 @@
 .cosmos main { width:100%; max-width:none; display:flex; flex-direction:column; }
-.map-layout { display:grid; grid-template-columns:minmax(0,1fr); flex:1; }
-.map-layout:has(.map-search:not([hidden])) { grid-template-columns:minmax(0,1fr) clamp(300px,31vw,410px); }
-.map-search { min-width:0; align-self:start; max-height:calc(100dvh - 105px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; margin:12px clamp(14px,2.5vw,42px) 20px 0; padding:20px; border:1px solid #ffffff22; border-radius:24px; background:var(--glass); box-shadow:var(--rim),0 14px 42px #0005; }
-.map-search [hidden], .map-star[hidden] { display:none; }
-.search-heading { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-bottom:16px; }
-.search-heading h2 { font-size:1.55rem; }
-.search-close { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; line-height:1; font-size:1.35rem; color:#c6c6cc; background:#ffffff0d; }
-.search-close:hover { text-decoration:none; background:#ffffff18; }
-.map-search input[type=search], .map-search select { width:100%; padding:9px 10px; color:var(--ink); font:inherit; border:1px solid #ffffff24; border-radius:11px; background:#1d1e23; }
-.map-search input[type=search] { padding:11px 13px; }
-.search-box { display:block; }
-.search-selects { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0 10px; }
-.search-selects label { min-width:0; font-size:.78rem; color:#babac4; }
-.search-selects select { margin-top:4px; font-size:.87rem; }
-.map-search summary { cursor:pointer; padding:8px 2px; }
-.skill-picker { font-size:.88rem; }
-.skill-options { max-height:clamp(130px,22dvh,240px); overflow:auto; scrollbar-width:thin; padding-right:6px; }
-.skill-options fieldset { padding:4px 0 8px; margin:6px 0; border:0; }
-.skill-options legend { color:#b2b4c0; font-size:.76rem; }
-.skill-options label { display:inline-flex; gap:4px; align-items:center; padding:4px 8px 4px 0; }
-.skill-options input { margin:0; }
-#skill-count, #reset-search { font-size:.8rem; color:#bbcbeb; }
-#reset-search { display:inline-block; margin:5px 0; }
-#reset-search[hidden] { display:none; }
-.map-catalog { border-top:1px solid #ffffff1d; margin-top:12px; padding-top:8px; }
-.map-catalog summary { font-size:1rem; font-weight:600; }
-.result-count { float:right; color:var(--muted); font-weight:450; font-variant-numeric:tabular-nums; }
-.map-catalog ul { margin:0; padding:0; list-style:none; }
-.catalog-person { display:flex; align-items:center; gap:10px; border-radius:10px; padding:8px 4px; }
-.catalog-person:hover, .catalog-person:focus-visible { background:#ffffff0a; text-decoration:none; }
-.catalog-avatar { display:grid; flex:none; place-items:center; width:34px; height:34px; border:1px solid #ffffff19; border-radius:50%; color:#c1d2e9; background:#272b35; font-size:.75rem; }
-.catalog-name { min-width:0; }
-.catalog-name strong, .catalog-name small { display:block; overflow-wrap:anywhere; }
-.catalog-name strong { font-size:.9rem; font-weight:550; }
-.catalog-name small, .catalog-arrow, .no-matches { color:var(--muted); }
-.catalog-arrow { margin-left:auto; }
-.no-matches { padding:10px 0; font-size:.9rem; }
-@media(max-width: 760px) {
-  .map-layout:has(.map-search:not([hidden])) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
-  .map-layout:has(.map-search:not([hidden])) .observatory { min-height:clamp(240px,38dvh,370px); }
-  .map-layout:has(.map-search:not([hidden])) .sky-heading { top:9px; }
-  .map-layout:has(.map-search:not([hidden])) .sky-heading p,
-  .map-layout:has(.map-search:not([hidden])) .sky-key { display:none; }
-  .map-layout:has(.map-search:not([hidden])) .sky-bottom { justify-content:flex-end; }
-  .map-search { margin:0 12px 16px; max-height:none; padding:16px; }
-}
+.map-star[hidden] { display:none; }
 .cosmos .footer { display:none; }
 .cosmos .notices { color:var(--ink); margin:0; }
 .observatory { position:relative; overflow:hidden; isolation:isolate; min-height:550px; flex:1; display:flex; flex-direction:column; background:var(--paper); }

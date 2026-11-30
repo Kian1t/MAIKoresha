@@ -1,0 +1,25 @@
+<aside id="map-search" class="map-search liquid" aria-labelledby="search-title"{% if not search_open %} hidden{% endif %}>
+  <div class="search-scroll">
+  <div class="search-heading"><h2 id="search-title">Поиск</h2><a class="search-close" href="{{ close_search_url }}" aria-label="Закрыть поиск">×</a></div>
+  <form id="map-filters" action="{{ people_path }}" method="get" data-results-url="{{ people_path }}">
+    <input type="hidden" name="search" value="1">
+    <label class="search-box"><span class="visually-hidden">Имя, группа, роль или компания</span><input type="search" name="q" maxlength="150" placeholder="Имя, группа, роль или компания" value="{{ query }}" autocomplete="off"></label>
+    <div class="search-selects">
+      {% include "study_filters.html" %}
+      <label>Опыт работы<select name="experience"><option value="">Любой</option>{% for key,label in levels %}<option value="{{ key }}"{% if level == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Что предложить<select name="opportunity"><option value="">Все варианты</option>{% for key,label in opportunities %}<option value="{{ key }}"{% if opportunity == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+    <details class="skill-picker">
+      <summary>Навыки <span id="skill-count">{% if selected %}{{ selected|length }}{% endif %}</span></summary>
+      <div class="skill-options">{% regroup skills by category as groups %}{% for group in groups %}
+        <fieldset><legend>{{ group.grouper }}</legend>{% for skill in group.list %}<label><input type="checkbox" name="skill" value="{{ skill.slug }}"{% if skill.slug in selected %} checked{% endif %}>{{ skill.name }}</label>{% endfor %}</fieldset>
+      {% endfor %}</div>
+      <a class="text-link" href="{% url 'suggest_skill' %}">Предложить навык</a>
+    </details>
+    <a id="reset-search" href="{{ people_path }}?search=1"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
+    <noscript><button class="button">Применить</button></noscript>
+  </form>
+  <div id="catalog-results">{% include "map_results.html" %}</div>
+  <span class="visually-hidden" id="search-status" role="status"></span>
+  </div>
+</aside>
