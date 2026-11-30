@@ -12,6 +12,9 @@
   {% if own or project.on_team %}<span class="team-badge">Вы в команде</span>{% endif %}
   <div class="actions"><a class="button outline" href="{% url 'home' %}?project={{ project.pk }}">Команда на карте</a>{% if project.result_url %}<a class="button" href="{{ project.result_url }}" target="_blank" rel="noopener noreferrer">Открыть работу ↗</a>{% endif %}{% if own %}<a class="button outline" href="{% url 'projects:edit' project.pk %}">Редактировать</a>{% endif %}</div>
   {% if project.open_roles %}<section class="team-recruiting"><h2>Ищут в команду</h2>{% for role in project.open_roles %}{% include "projects/role_card.html" %}{% endfor %}</section>{% endif %}
+  {% if own and project.repository and not project.cover %}
+  <form class="actions" method="post" action="{% url 'projects:refresh_cover' project.pk %}">{% csrf_token %}<button class="button outline">Обновить обложку из репозитория</button></form>
+  {% endif %}
 </article>
 {% if own %}<details class="project-credits"><summary>Добавить участника в команду</summary>
 <form class="edit-form" method="post" action="{% url 'projects:add_member' project.pk %}">{% csrf_token %}

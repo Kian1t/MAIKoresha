@@ -76,10 +76,14 @@ class AccountTests(TestCase):
             page = self.client.get(route)
             self.assertContains(page, f'href="{public_url}" target="_blank"')
             self.assertContains(page, "Как видят одногруппники")
+            self.assertContains(page, 'aria-controls="settings-search"')
+            self.assertContains(page, 'class="account-initials" aria-hidden="true">А</span>')
         private = self.client.get(editor)
         self.assertContains(private, "Привязанные аккаунты")
         self.assertContains(private, reverse("edit_job", args=[job.pk]))
-        self.assertNotContains(private, "Почта для входа")
+        self.assertNotContains(private, 'id="sign-in-email"')
+        self.assertContains(private, f'href="{account}#sign-in-email"')
+        self.assertContains(self.client.get(account), f'href="{editor}#avatar"')
         owner_view = self.client.get(public_url)
         for text in (self.mai, "Привязанные аккаунты", "Добавить опыт", "Добавить проект", "Редактировать", "Настройки профиля"):
             self.assertNotContains(owner_view, text)
@@ -89,7 +93,8 @@ class AccountTests(TestCase):
         classmate_view = self.client.get(public_url)
         self.assertContains(classmate_view, project.title)
         self.assertContains(classmate_view, job.organization)
-        self.assertHTMLEqual(owner_view.content.decode(), classmate_view.content.decode())
+        self.assertHTMLEqual(owner_view.content.decode().split("<main", 1)[1].split("</main>", 1)[0].split(">", 1)[1],
+                             classmate_view.content.decode().split("<main", 1)[1].split("</main>", 1)[0].split(">", 1)[1])
 
     def test_replacement_keeps_old_backup_until_confirmed_and_revokes_pending_login(self):
         member = self.enroll()

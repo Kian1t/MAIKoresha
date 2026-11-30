@@ -1,0 +1,27 @@
+<dialog id="settings-search" aria-labelledby="settings-search-title">
+  <div class="settings-search-head">
+    <h2 id="settings-search-title">Поиск по настройкам</h2>
+    <form method="dialog"><button class="button outline" aria-label="Закрыть поиск">×</button></form>
+  </div>
+  <input type="search" id="settings-query" aria-label="Название настройки" placeholder="Например, фото или уведомления" autocomplete="off" autofocus>
+  {% url 'account' as account_url %}
+  {% url 'edit_profile' as profile_url %}
+  <ul id="settings-results">
+    <li data-keywords="оповещения проекты набор"><a href="{{ account_url }}#team-alerts">Уведомления о проектах</a></li>
+    <li data-keywords="почту email e-mail код личная адрес"><a href="{{ account_url }}#sign-in-email">Почта для входа</a></li>
+    <li data-keywords="аватар аватарка аватарку фотография картинка изображение инициалы"><a href="{{ profile_url }}?section=settings#avatar">Фото профиля</a></li>
+    <li data-keywords="фамилия имя изменить ник"><a href="{{ profile_url }}?section=settings#id_name">Имя и фамилия</a></li>
+    <li data-keywords="курс учебная института группу"><a href="{{ profile_url }}?section=settings#id_study_group">Группа МАИ</a></li>
+    <li data-keywords="звезда планета аватар карта аватарка"><a href="{{ profile_url }}?section=settings#id_map_photo">Фото на карте</a></li>
+    <li data-keywords="позиция должность роль"><a href="{{ profile_url }}?section=settings#id_desired_role">Желаемая роль</a></li>
+    <li data-keywords="стажировка работа проект"><a href="{{ profile_url }}?section=settings#id_opportunity">Что ищу сейчас</a></li>
+    <li data-keywords="компетенции добавить навык скилл"><a href="{{ profile_url }}?section=settings#profile-skills">Навыки</a></li>
+    <li data-keywords="соцсети подключить сервисы привязка"><a href="{{ profile_url }}?section=settings#connections">Привязанные аккаунты</a></li>
+    <li data-keywords="подключить привязать гитхаб гит"><a href="{{ profile_url }}?section=settings#service-github">GitHub</a></li>
+    <li data-keywords="подключить привязать хх резюме headhunter"><a href="{{ profile_url }}?section=settings#service-hh">hh.ru</a></li>
+    <li data-keywords="подключить привязать тг телеграм"><a href="{{ profile_url }}?section=settings#service-telegram">Telegram</a></li>
+    {% if profile.pk %}<li data-keywords="стаж добавить работу резюме"><a href="{{ profile_url }}?section=settings#experience">Опыт работы</a></li>{% endif %}
+    {% if profile.is_graduate %}<li data-keywords="выпускник диплом"><a href="{{ profile_url }}?section=settings#id_graduation_year">Год выпуска</a></li>{% endif %}
+  </ul>
+  <p id="settings-search-empty" class="muted" role="status" hidden>Настройки не найдены.</p>
+</dialog>

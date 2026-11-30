@@ -1,0 +1,15 @@
+name: maikoresha-demo
+
+x-demo: &demo
+  CLUB_DEMO: "1"
+  DJANGO_DEMO_DB_PATH: /data/demo.sqlite3
+
+services:
+  release:
+    environment: *demo
+  web:
+    environment: *demo
+    ports: !override
+      - "127.0.0.1:${DEMO_PORT:-8078}:8000"
+  mail:
+    environment: *demo

@@ -144,7 +144,7 @@ def edit_profile(request, member):
                        member=member, import_source=request.GET.get("source"))
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
-            fields = ("name", "study_group", "study_year", "is_graduate", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "hh_url", "telegram_username")
+            fields = ("name", "study_group", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "hh_url", "telegram_username")
             saved, _ = Profile.objects.update_or_create(
                 member=member, defaults={field: form.cleaned_data[field] for field in fields if field in form.cleaned_data},
             )
@@ -191,6 +191,7 @@ def edit_project(request, member, pk=None):
             return redirect(reverse("edit_profile") + "?section=projects")
         return redirect("edit_profile")
     project = get_object_or_404(Project, pk=pk, owner=profile) if pk else None
+    previous_repository = project.repository if project else ""
     initial = {}
     if project:
         initial["contribution"] = project.contributions.filter(profile=profile).values_list("text", flat=True).first() or ""
@@ -214,7 +215,11 @@ def edit_project(request, member, pk=None):
                 openings.instance = saved
                 openings.save()
             Contribution.objects.update_or_create(project=saved, profile=profile, defaults={"text": form.cleaned_data["contribution"]})
-        if saved.repository and not image and (form.cleaned_data.get("remove_cover") or not hasattr(saved, "cover")):
+        # ModelForm mutates its instance, so recompute the repository after saving.
+        saved.__dict__.pop("repository", None)
+        removed_cover = form.cleaned_data.get("remove_cover")
+        needs_cover = removed_cover or not hasattr(saved, "cover")
+        if saved.repository and not image and needs_cover and (saved.repository != previous_repository or removed_cover):
             repository_thumbnail(saved.repository)
         if in_projects:
             return redirect("projects:detail", pk=saved.pk)

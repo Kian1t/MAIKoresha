@@ -225,12 +225,22 @@ input[type="checkbox"] { width: 1.05rem; height: 1.05rem; accent-color: var(--ac
 .mast-actions { display:flex; align-items:center; justify-self:end; gap:.55rem; }
 .account-trigger[aria-current="page"] { outline:1px solid #aeb9ca; }
 .account-trigger { position:relative; overflow:hidden; }
+.account-initials { color:var(--ink); font-size:.8rem; font-weight:650; }
 .account-photo { position:absolute; z-index:1; inset:2px; width:calc(100% - 4px); height:calc(100% - 4px); object-fit:cover; border-radius:50%; background:var(--surface); }
+#settings-search { width:min(440px,calc(100% - 24px)); max-height:calc(100dvh - 24px); margin:clamp(12px,12dvh,100px) auto auto; padding:16px; border:1px solid var(--line); border-radius:22px; background:#151922; color:var(--ink); box-shadow:0 12px 48px #0008; }
+#settings-search::backdrop { background:#08090bc0; }
+.settings-search-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.settings-search-head h2 { font-size:1.35rem; }
+#settings-query { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink); font:inherit; }
+#settings-results { list-style:none; margin:8px 0 0; padding:0; }
+#settings-results a { display:block; padding:8px 12px; border-radius:9px; }
+#settings-results a:hover, #settings-results a:focus-visible { background:#ffffff12; text-decoration:none; }
+#settings-search-empty { padding:8px 12px; }
+.account-content :target { scroll-margin-top:1rem; }
 .project-cover { position:relative; display:grid; place-items:center; aspect-ratio:2; width:100%; overflow:hidden; border-radius:12px; margin-bottom:.85rem; background:radial-gradient(ellipse at 30% 15%,#33425880,transparent 70%),#171b24; color:#8494ac; }
-.project-cover span { font:600 1.65rem ui-monospace,monospace; }
+.project-cover:has(img[hidden]) { display:none; }
 .project-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .compact-project .project-cover { float:right; width:60px; height:40px; margin:0 0 .4rem .6rem; border-radius:7px; }
-.compact-project .project-cover span { font-size:.8rem; }
 #club-search[data-filtered="true"]::after { content:""; position:absolute; top:5px; right:5px; width:7px; height:7px; border-radius:50%; background:#abcfff; }
 .search-trigger { justify-self:end; display:grid; place-items:center; width:44px; height:44px; border-radius:50%; border:1px solid #ffffff26; background:var(--glass); box-shadow:var(--rim); }
 .search-trigger:hover, .search-trigger[aria-expanded="true"] { background-color:#34363d; }

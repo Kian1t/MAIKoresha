@@ -1,6 +1,7 @@
 from django.db.models import Exists, OuterRef, Prefetch, Q
 
 from club.models import Contribution, LinkedAccount, Membership, Project
+from .covers import attach_cached_covers
 from .models import TeamOpening
 
 
@@ -31,6 +32,7 @@ def attach_project_cards(profiles, member):
         for credit in profile.contributions.all():
             by_project.setdefault(credit.project_id, set()).add(profile.pk)
     projects = list(project_cards(member).filter(Q(owner_id__in=people) | Q(pk__in=by_project)).order_by("-pk"))
+    attach_cached_covers(projects)
     for project in sorted(projects, key=lambda item: not item.open_roles):
         participants = by_project.get(project.pk, set()) | {project.owner_id}
         for pk in participants & people.keys():
@@ -55,6 +57,7 @@ def recruitment_feed(member):
     )
     limit = 8
     latest = list(roles.order_by("-pk")[:limit + 1])
+    attach_cached_covers(role.project for role in latest)
     unread = sum(role.pk > member.last_seen_opening_id for role in latest)
     return {
         "member": member, "team_notices": [(role.project, role) for role in latest[:limit]],

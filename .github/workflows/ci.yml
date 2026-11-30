@@ -30,6 +30,22 @@ jobs:
           docker compose exec -T -e DJANGO_HSTS_SUBDOMAINS=1 -e DJANGO_HSTS_PRELOAD=1 web python manage.py check --deploy --fail-level WARNING
           curl --fail --silent --show-error -H 'Host: club.example.org' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/static/club.css -o /dev/null
           docker compose exec -T web python manage.py backup_db --directory /backups
+      - name: Verify the isolated demo alongside the main site
+        env:
+          COMPOSE_FILE: compose.yaml:compose.demo.yaml
+        run: |
+          export APP_RELEASE="$(git rev-parse HEAD)" APP_ENV_FILE="$PWD/.env"
+          docker compose run --rm --no-deps -T release python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          assert not Path("/data/db.sqlite3").exists()
+          assert not Path("/data/demo.sqlite3").exists()
+          sqlite3.connect("/data/demo.sqlite3").execute("VACUUM")
+          PY
+          sh ops/deploy.sh
+          docker compose exec -T web sh -ec 'test -s /data/demo.sqlite3 && test ! -e /data/db.sqlite3'
+          docker compose -f compose.yaml exec -T web sh -ec 'test -s /data/db.sqlite3 && test ! -e /data/demo.sqlite3'
+          curl -fsS -H 'Host: club.example.org' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8078/login/ -o /dev/null
       - if: failure()
         run: docker compose logs --tail=80
   deploy:

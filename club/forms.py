@@ -14,10 +14,15 @@ class ProfileForm(forms.ModelForm):
 
     def __init__(self, *args, member=None, import_source=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["study_group"].required = True
+        self.fields["study_group"].error_messages["required"] = "Укажите группу МАИ."
         skills = self.fields["skills"]
         skills.queryset = skills.queryset.order_by("category", "name")
         if member is None:
             return
+        self.fields.pop("is_graduate")
+        if not self.instance.is_graduate:
+            self.fields.pop("graduation_year")
         accounts = self.linked_accounts = {item.provider: item for item in member.linked_accounts.all()}
         for provider, field_name in self.link_fields.items():
             if provider in accounts:
@@ -53,9 +58,9 @@ class ProfileForm(forms.ModelForm):
 
     class Meta:
         model = Profile
-        fields = ["name", "study_group", "study_year", "is_graduate", "graduation_year", "map_photo",
+        fields = ["name", "study_group", "is_graduate", "graduation_year", "map_photo",
                   "desired_role", "opportunity", "skills", "github_url", "hh_url", "telegram_username"]
-        help_texts = {"study_year": "Если указана группа, курс определяется по её номеру.",
+        help_texts = {"study_group": "Курс определяется по коду группы.",
                       "graduation_year": "Для выпускников. Можно оставить пустым."}
         labels = {"study_group": "Группа МАИ"}
         widgets = {
@@ -71,14 +76,9 @@ class ProfileForm(forms.ModelForm):
         info = parse_group(value)
         if info:
             return info.code
-        if not value or self.instance.pk and value == self.instance.study_group:
+        if self.instance.pk and value == self.instance.study_group:
             return value
         raise forms.ValidationError("Введите полное обозначение из личного кабинета МАИ, например М8О-103БВ-26.")
-
-    def clean_study_year(self):
-        if "study_year" not in self.data and self.cleaned_data.get("study_group") == self.instance.study_group:
-            return self.instance.study_year
-        return self.cleaned_data["study_year"]
 
     def clean_github_url(self):
         value = self.cleaned_data["github_url"]
@@ -121,7 +121,7 @@ class ProjectForm(forms.ModelForm):
     class Meta:
         model = Project
         fields = ["title", "description", "technologies", "contribution", "result_url", "repository_url", "cover_file", "remove_cover"]
-        help_texts = {"repository_url": "GitHub или GitLab.com. Клуб сохранит картинку из публичного репозитория, если она доступна."}
+        help_texts = {"repository_url": "GitHub или GitLab.com. Если в публичном репозитории есть обложка или скриншот, клуб сможет использовать их для карточки."}
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Что делает проект и для кого?"}),
             "technologies": forms.CheckboxSelectMultiple(),

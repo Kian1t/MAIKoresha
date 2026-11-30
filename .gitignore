@@ -4,6 +4,9 @@ __pycache__/
 *.sqlite3*
 .env
 .local-secret
+.local-secret-demo
 .local-mail/
+.local-mail-demo/
 backups/
+backups-demo/
 staticfiles/

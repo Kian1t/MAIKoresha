@@ -10,6 +10,7 @@ x-app: &app
       max-file: "5"
   environment:
     DJANGO_ENV: production
+    CLUB_DEMO: "0"
     DJANGO_DB_PATH: /data/db.sqlite3
   volumes:
     - data:/data

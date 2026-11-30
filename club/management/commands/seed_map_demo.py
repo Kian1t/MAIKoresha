@@ -15,7 +15,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         database = Path(settings.DATABASES["default"]["NAME"]).resolve()
-        if not settings.DEMO_MODE or database in {
+        if settings.PRODUCTION or not settings.DEMO_MODE or database in {
             (settings.BASE_DIR / filename).resolve() for filename in ("db.sqlite3", "demo.sqlite3")
         }:
             raise CommandError("Укажите отдельную DJANGO_DEMO_DB_PATH и включите локальный деморежим.")

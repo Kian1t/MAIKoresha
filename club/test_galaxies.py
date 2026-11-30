@@ -69,9 +69,11 @@ class GalaxyMapTests(TestCase):
         for p in (web, data):
             Contribution.objects.create(profile=p, project=project, text="Участник")
         TeamOpening.objects.create(project=project, role="Designer")
+        owner.is_graduate = True
+        owner.save(update_fields=["is_graduate"])
         self.client.force_login(owner.member.user)
         self.client.post(reverse("edit_profile"), {"name": owner.name, "study_group": owner.study_group,
-            "is_graduate": "on", "graduation_year": "2026", "skills": [Skill.objects.first().pk]})
+            "graduation_year": "2026", "skills": [Skill.objects.first().pk]})
         owner.refresh_from_db()
         self.assertTrue(owner.is_graduate)
         sky = self.client.get(reverse("home")).context["sky"]

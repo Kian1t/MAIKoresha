@@ -13,6 +13,7 @@
   const searchPanel = document.getElementById("map-search");
   const matchCount = document.getElementById("match-count");
   const notice = document.getElementById("region-status");
+  const selfPointer = document.getElementById("self-pointer");
   const card = createStarCard(stage, chooseProject);
   const camera = {x: 0, y: 0, k: 1};
   const bounds = {w: Math.max(...sky.galaxies.map(g => g.x + g.w)), h: Math.max(...sky.galaxies.map(g => g.y + g.h))};
@@ -190,6 +191,29 @@
     if (anchor) labels.push({...anchor, width: half * 2});
     position(c.el, anchor?.x || 0, anchor?.y || 0, Boolean(anchor));
   }
+  function drawSelfPointer(visible, hudTop) {
+    if (!selfPointer || !self) return;
+    if (visible) {
+      if (document.activeElement === selfPointer) self.el.focus({preventScroll: true});
+      selfPointer.hidden = true;
+      return;
+    }
+
+    // Intersect the direction to the star with the edges inside the controls.
+    const side = Math.min(42, w / 2);
+    const bottom = Math.max(22, h - 78);
+    const top = Math.min(bottom, hudTop + 29);
+    const centerX = w / 2, centerY = (top + bottom) / 2;
+    const dx = self.sx - centerX, dy = self.sy - centerY;
+    const scale = Math.min(
+      dx ? (centerX - side) / Math.abs(dx) : Infinity,
+      dy ? (bottom - centerY) / Math.abs(dy) : Infinity,
+    );
+    const x = centerX + dx * scale, y = centerY + dy * scale;
+    selfPointer.style.setProperty("--direction", Math.atan2(self.sy - y, self.sx - x) + "rad");
+    position(selfPointer, x, y, true);
+  }
+
   function draw() {
     pen.clearRect(0, 0, w, h);
     drawSkyBackground(pen, camera, w, h);
@@ -229,12 +253,18 @@
     const showTeam = overlay === "projects" && selectedProject;
     for (const [id, item] of stars) {
       [item.sx, item.sy] = screen(item.x, item.y);
-      const visible = within(item.sx, item.sy);
+      const visible = item === self
+        ? within(item.sx, item.sy, 0) && item.sy >= headerHeight && item.sy < h - 64
+        : within(item.sx, item.sy);
       position(item.el, item.sx, item.sy, visible);
+      if (item === self) {
+        drawSelfPointer(visible, hudTop);
+        item.el.classList.toggle("label-right", item.sx < 20);
+      }
       if (!visible) continue;
       item.el.classList.toggle("highlight", (showTeam && team.has(id)) ||
         (overlay === "skills" && matches.has(id)) || (overlay === "opportunities" && item.person.available));
-      item.el.classList.toggle("label-left", item.sx > w - 140);
+      item.el.classList.toggle("label-left", item.sx > w - (item === self ? 20 : 140));
       item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
         item.c.full, overlay === "opportunities" && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
@@ -375,7 +405,9 @@
   cameraButton("zoom-in", () => { zoomTo(camera.k*1.35,w/2,h/2); prioritizeView(); });
   cameraButton("zoom-out", () => { zoomTo(camera.k/1.35,w/2,h/2); prioritizeView(); });
   cameraButton("overview", overview);
-  cameraButton("center", () => home());
+  const returnToSelf = () => home();
+  cameraButton("center", returnToSelf);
+  cameraButton("self-pointer", returnToSelf);
   jump.onchange = () => {
     if (jump.value) focusGalaxy(galaxies.get(jump.value));
     else overview();

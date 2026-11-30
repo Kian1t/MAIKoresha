@@ -14,11 +14,11 @@ class Command(BaseCommand):
     help = "Create and verify a consistent online SQLite backup."
 
     def add_arguments(self, parser):
-        parser.add_argument("--directory", type=Path, help="Defaults to a backups directory beside the database.")
+        parser.add_argument("--directory", type=Path, help="Defaults to backups/ (main) or backups-demo/ beside the database.")
 
     def handle(self, *args, **options):
         source = Path(settings.DATABASES["default"]["NAME"]).resolve()
-        directory = options["directory"] or source.parent / "backups"
+        directory = options["directory"] or source.parent / ("backups-demo" if settings.DEMO_MODE else "backups")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         target = directory / f"{source.stem}-{stamp}-{uuid4().hex[:8]}.sqlite3"
         temporary = None

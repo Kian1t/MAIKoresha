@@ -242,6 +242,11 @@ class Project(models.Model):
             version = self.cover.digest
         elif self.repository:
             version = cover_version(self.repository)
+            available = getattr(self, "has_cached_cover", None)
+            if available is None:
+                available = CachedThumbnail.objects.filter(pk=version).exclude(image=b"").exists()
+            if not available:
+                return ""
         else:
             return ""
         return reverse("projects:cover", args=[self.pk, version])

@@ -64,15 +64,24 @@ class ClubFlowTests(TestCase):
 
     def test_group_code_is_the_source_for_profile_map_and_search(self):
         self.client.force_login(self.author)
+        map_page = self.client.get(reverse("home"))
+        self.assertNotContains(map_page, 'id="self-pointer"')
+        self.assertContains(self.save_profile(study_group=""), "Укажите группу МАИ.")
         self.assertContains(self.save_profile(study_group="неполный код"), "Введите полное обозначение")
-        self.save_profile(study_group=" m8o – 103бв – 26 ", study_year="5")
+        form_page = self.client.get(reverse("edit_profile"))
+        self.assertNotContains(form_page, 'name="study_year"')
+        self.assertNotContains(form_page, 'name="is_graduate"')
+        self.save_profile(study_group=" m8o – 103бв – 26 ", study_year="5", is_graduate="on")
         profile = Profile.objects.get(member=self.membership)
         self.assertEqual((profile.study_group, profile.study_year), ("М8О-103БВ-26", 1))
+        self.assertFalse(profile.is_graduate)
         info = profile.group_info
         self.assertEqual((info.institute, info.number, info.education, info.admission_year),
                          (8, "03", "Базовое высшее образование", 2026))
         second = Profile.objects.create(member=self.reader.membership, name="Другой институт", study_group="М3О-103БВ-26")
-        sky = self.client.get(reverse("home")).context["sky"]
+        map_page = self.client.get(reverse("home"))
+        self.assertContains(map_page, 'id="self-pointer"')
+        sky = map_page.context["sky"]
         self.assertEqual([p["id"] for p in sky["people"]], [profile.pk])
         clusters = sky["galaxies"][0]["clusters"]
         self.assertEqual({c["label"] for c in clusters}, {"103"})

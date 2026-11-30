@@ -10,9 +10,9 @@ from django.urls import reverse
 from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from club.models import Contribution, Membership, Profile
+from club.models import CachedThumbnail, Contribution, Membership, Profile
 from club.views import member_only
-from .covers import cover_version, repository_thumbnail
+from .covers import attach_cached_covers, cover_version, repository_thumbnail
 from .forms import TeamMemberForm
 from .models import TeamOpening
 from .recruitment import notice_roles, project_cards, published_projects, recruitment_feed
@@ -46,6 +46,7 @@ def gallery(request, member, mine=False):
     if mine:
         projects = projects.filter(Q(owner__member=member) | Q(on_team=True))
     context = gallery_search(projects.order_by("-pk"), request.GET)
+    attach_cached_covers(context["projects"])
     context.update(mine=mine, member=member, gallery_url=reverse("projects:mine" if mine else "projects:index"))
     template = "projects/gallery.html"
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
@@ -60,11 +61,20 @@ def cover(request, member, pk, version):
     if hasattr(project, "cover") and project.cover.digest == version:
         return HttpResponse(bytes(project.cover.image), content_type="image/webp")
     if not hasattr(project, "cover") and project.repository and cover_version(project.repository) == version:
-        data = repository_thumbnail(project.repository)
+        data = CachedThumbnail.objects.filter(pk=version).values_list("image", flat=True).first()
         if data:
             return HttpResponse(data, content_type="image/webp")
         return HttpResponse(status=404)
     raise Http404
+
+
+@member_only
+@require_POST
+def refresh_cover(request, member, pk):
+    project = get_object_or_404(published_projects(), pk=pk, owner__member=member)
+    if not hasattr(project, "cover") and project.repository:
+        repository_thumbnail(project.repository, refresh=True)
+    return redirect("projects:detail", pk=pk)
 
 
 @member_only

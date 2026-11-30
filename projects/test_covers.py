@@ -8,7 +8,9 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from club.models import Membership, Profile, Project
+from club.models import CachedThumbnail, Membership, Profile, Project
+from club.thumbnails import digest
+from projects.covers import cover_version
 
 
 class CoverTests(TestCase):
@@ -47,33 +49,65 @@ class CoverTests(TestCase):
         self.assertEqual(fetch.call_count, 2)
 
     @patch("projects.covers.download")
-    def test_private_or_unknown_image_host_uses_placeholder_and_remembers_miss(self, fetch):
-        for index, result in enumerate([HTTPError("", 404, "private", {}, None),
-                                       b'<meta property="og:image" content="https://example.net/default">']):
-            fetch.side_effect = [result]
-            project = Project.objects.create(owner=self.author, title="Архив", result_url=f"https://github.com/team/r{index}")
-            self.assertEqual(self.client.get(project.cover_url).status_code, 404)
-            self.assertEqual(self.client.get(project.cover_url).status_code, 404)
+    def test_private_or_unavailable_repository_saves_without_cover(self, fetch):
+        for index, status in enumerate([404, 503]):
+            repository = f"https://github.com/team/r{index}"
+            fetch.side_effect = HTTPError(repository, status, "", {}, None)
+            self.client.post(reverse("projects:new"), {**self.fields, "repository_url": repository})
+            project = Project.objects.get(repository_url=repository)
+            self.assertEqual(project.cover_url, "")
+            self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
             self.assertEqual(fetch.call_count, index + 1)
 
     @patch("projects.covers.download")
-    def test_generated_github_preview_replaces_cached_miss(self, fetch):
-        from club.models import CachedThumbnail
-        from club.thumbnails import digest
-
+    def test_generated_card_is_replaced_by_readme_screenshot(self, fetch):
         project = Project.objects.create(owner=self.author, title="Red Wings", repository_url=self.fields["repository_url"])
-        CachedThumbnail.objects.create(key=digest(project.repository), image=b"")
-        fetch.side_effect = [b'<meta property="og:image" content="https://opengraph.githubassets.com/hash/example/project">', self.png]
+        old_version = digest("github-preview-v2:" + project.repository)
+        CachedThumbnail.objects.create(key=old_version, image=self.png)
+        self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
+        self.assertEqual(self.client.get(reverse("projects:cover", args=[project.pk, old_version])).status_code, 404)
+        fetch.side_effect = [
+            b'<meta property="og:image" content="https://opengraph.githubassets.com/hash/example/project">',
+            b'<h2>Demo</h2><img src="logo.png"><img alt="Map" src="../docs/map.png">',
+            b'{"path":".github/README.md"}',
+            self.png,
+        ]
+        self.client.post(reverse("projects:refresh_cover", args=[project.pk]))
+        self.assertEqual(fetch.call_args.args[0], "https://raw.githubusercontent.com/example/project/HEAD/docs/map.png")
         for _ in range(2):
             response = self.client.get(project.cover_url)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(Image.open(BytesIO(response.content)).format, "WEBP")
-        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_count, 4)
+
+    @patch("projects.covers.download")
+    def test_tree_skips_decorations_and_continues_after_deleted_file(self, fetch):
+        fetch.side_effect = [
+            b'', b'<h2>Preview</h2><img src="logo.png"><img alt="CI badge" src="ci.png">',
+            b'{"tree":[{"type":"blob","mode":"100644","path":"screenshots/01.png"},'
+            b'{"type":"blob","mode":"100644","path":"screenshots/icons2.png"},'
+            b'{"type":"blob","mode":"100644","path":"assets/logo-cover.png"},'
+            b'{"type":"blob","mode":"100644","path":"docs/cover.png"}]}',
+            HTTPError("", 404, "", {}, None), self.png,
+        ]
+        self.client.post(reverse("projects:new"), self.fields)
+        self.assertEqual([call.args[0].rsplit("/HEAD/", 1)[-1] for call in fetch.call_args_list[-2:]],
+                         ["docs/cover.png", "screenshots/01.png"])
+        self.assertTrue(Project.objects.get().cover_url)
+
+    @patch("projects.covers.download")
+    def test_only_decorations_leave_no_cover_block(self, fetch):
+        fetch.side_effect = [b'', b'<h2>Screenshots</h2><img src="logo.png">',
+                             b'{"tree":[{"type":"blob","mode":"100644","path":"docs/logo.png"}]}']
+        self.client.post(reverse("projects:new"), self.fields)
+        self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
+        self.assertEqual(fetch.call_count, 3)
 
     @patch("projects.covers.download")
     def test_gitlab_subgroup_uses_public_project_photo(self, fetch):
         fetch.side_effect = [b'{"visibility":"public","avatar_url":"https://gitlab.com/uploads/project/avatar/1/a.png"}',
                              self.png]
-        project = Project.objects.create(owner=self.author, title="Макет", repository_url="https://gitlab.com/team/lab/map.git")
+        self.client.post(reverse("projects:new"), {**self.fields, "repository_url": "https://gitlab.com/team/lab/map.git"})
+        project = Project.objects.get()
         self.assertEqual(self.client.get(project.cover_url).status_code, 200)
         self.assertEqual(fetch.call_args_list[0].args[0], "https://gitlab.com/api/v4/projects/team%2Flab%2Fmap")

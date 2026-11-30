@@ -13,12 +13,15 @@ PRODUCTION = ENVIRONMENT == "production"
 if PRODUCTION and os.getenv("DJANGO_DEBUG") == "1":
     raise ImproperlyConfigured("Disable DJANGO_DEBUG in production.")
 DEBUG = not PRODUCTION
-DEMO_MODE = DEBUG and os.environ.get("CLUB_DEMO") == "1"
+instance_flag = os.getenv("CLUB_DEMO", "0")
+if instance_flag not in {"0", "1"}:
+    raise ImproperlyConfigured("Set CLUB_DEMO to 0 (main) or 1 (demo).")
+DEMO_MODE = instance_flag == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     if not DEBUG:
         raise ImproperlyConfigured("Set DJANGO_SECRET_KEY or use DJANGO_DEBUG=1 locally.")
-    secret_path = BASE_DIR / ".local-secret"
+    secret_path = BASE_DIR / (".local-secret-demo" if DEMO_MODE else ".local-secret")
     try:
         with secret_path.open("x", encoding="utf-8") as secret_file:
             secret_file.write(get_random_secret_key())
@@ -57,14 +60,25 @@ TEMPLATES = [{
         "django.contrib.messages.context_processors.messages",
     ]},
 }]
+main_db = (BASE_DIR / os.getenv("DJANGO_DB_PATH", "db.sqlite3")).resolve()
+demo_db = (BASE_DIR / os.getenv("DJANGO_DEMO_DB_PATH", "demo.sqlite3")).resolve()
+if main_db == demo_db or (main_db.is_file() and demo_db.is_file() and main_db.samefile(demo_db)):
+    raise ImproperlyConfigured("DJANGO_DB_PATH and DJANGO_DEMO_DB_PATH must refer to separate SQLite files.")
+if PRODUCTION and DEMO_MODE and not demo_db.is_file():
+    raise ImproperlyConfigured("Restore the existing demo SQLite backup at DJANGO_DEMO_DB_PATH before startup.")
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.sqlite3",
-    "NAME": BASE_DIR / (os.getenv("DJANGO_DEMO_DB_PATH", "demo.sqlite3") if DEMO_MODE else os.getenv("DJANGO_DB_PATH", "db.sqlite3")),
+    "NAME": demo_db if DEMO_MODE else main_db,
     "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
 }}
 LOGIN_URL = "login"
 CLUB_PUBLIC_URL = os.getenv("CLUB_PUBLIC_URL", "").rstrip("/")
 LOGIN_REDIRECT_URL = "home"
+if DEMO_MODE:
+    # Cookies are shared across ports on localhost. Keep the existing main-site cookie names.
+    SESSION_COOKIE_NAME = "mai_demo_sessionid"
+    CSRF_COOKIE_NAME = "mai_demo_csrftoken"
+    MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_REFERRER_POLICY = "same-origin"
@@ -98,7 +112,7 @@ QUEUE_EMAIL = os.getenv("QUEUE_EMAIL", "1" if PRODUCTION else "0") == "1"
 DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM", EMAIL_HOST_USER or "club@localhost")
 EMAIL_BACKEND = ("django.core.mail.backends.filebased.EmailBackend" if DEBUG and not EMAIL_HOST
                  else "django.core.mail.backends.smtp.EmailBackend")
-EMAIL_FILE_PATH = BASE_DIR / ".local-mail"
+EMAIL_FILE_PATH = BASE_DIR / (".local-mail-demo" if DEMO_MODE else ".local-mail")
 LOGGING = {
     "version": 1, "disable_existing_loggers": False,
     "formatters": {"standard": {"format": "{asctime} {levelname} {name} {message}", "style": "{"}},

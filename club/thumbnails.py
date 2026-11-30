@@ -21,9 +21,11 @@ def digest(value):
     return hashlib.sha256(value.encode() if isinstance(value, str) else value).hexdigest()
 
 
-def webp(source, size):
+def webp(source, size, *, min_size=None):
     try:
         with Image.open(source, formats=["JPEG", "PNG", "WEBP", "GIF"]) as image:
+            if min_size and (image.width < min_size[0] or image.height < min_size[1] or image.width > image.height * 5):
+                raise ValidationError("Изображение слишком маленькое или слишком широкое для обложки.")
             if image.width * image.height > 16_000_000:
                 raise ValidationError("Максимальное разрешение — 16 мегапикселей.")
             image = ImageOps.exif_transpose(image).convert("RGBA")
@@ -35,7 +37,7 @@ def webp(source, size):
         raise ValidationError("Не удалось прочитать изображение.") from error
 
 
-def download(url, allowed_domains, *, head_only=False):
+def download(url, allowed_domains, *, head_only=False, accept=None, timeout=4):
     """Make an anonymous HTTPS request. Validate every redirect before following it."""
     def check(address):
         parsed = urlsplit(address)
@@ -53,8 +55,11 @@ def download(url, allowed_domains, *, head_only=False):
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
     check(url)
-    request = Request(url, headers={"User-Agent": "MAI-Koresha/1.0"})
-    with build_opener(Redirect()).open(request, timeout=4) as response:
+    headers = {"User-Agent": "MAI-Koresha/1.0"}
+    if accept:
+        headers["Accept"] = accept
+    request = Request(url, headers=headers)
+    with build_opener(Redirect()).open(request, timeout=timeout) as response:
         if head_only:
             return response.read(256 * 1024)
         data = response.read(MAX_BYTES + 1)
@@ -63,17 +68,17 @@ def download(url, allowed_domains, *, head_only=False):
         return data
 
 
-def cached_thumbnail(key, load):
+def cached_thumbnail(key, load, *, refresh=False):
     """Lease a cache miss outside the network request, including across worker processes."""
     now = timezone.now()
     hit = CachedThumbnail.objects.filter(pk=key).first()
-    if hit is not None and (hit.retry_at is None or hit.retry_at > now):
+    if not refresh and hit is not None and (hit.retry_at is None or hit.retry_at > now):
         return bytes(hit.image)
     lease = now + timedelta(seconds=45)
     with transaction.atomic():
         row, created = CachedThumbnail.objects.select_for_update().get_or_create(pk=key, defaults={"retry_at": lease})
         if not created:
-            if row.retry_at is None or row.retry_at > now:
+            if not refresh and (row.retry_at is None or row.retry_at > now):
                 return bytes(row.image)
             row.retry_at = lease
             row.save(update_fields=["retry_at"])

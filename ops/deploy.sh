@@ -7,7 +7,9 @@ docker compose build web
 docker compose run --rm --no-deps release python manage.py check --deploy
 docker compose stop web mail
 docker compose run --rm --no-deps release sh -ec '
-  if [ -f "$DJANGO_DB_PATH" ]; then
+  database="$DJANGO_DB_PATH"
+  if [ "$CLUB_DEMO" = "1" ]; then database="$DJANGO_DEMO_DB_PATH"; fi
+  if [ -f "$database" ]; then
     python manage.py backup_db --directory /backups
   fi
 '

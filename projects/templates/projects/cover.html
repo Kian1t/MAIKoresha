@@ -1,4 +1,3 @@
-<div class="project-cover" aria-hidden="true">
-  <span>〈/〉</span>
-  {% with image=project.cover_url %}{% if image %}<img src="{{ image }}" width="640" height="320" alt="" loading="lazy" decoding="async">{% endif %}{% endwith %}
-</div>
+{% with image=project.cover_url %}{% if image %}
+<div class="project-cover" aria-hidden="true"><img src="{{ image }}" width="640" height="320" alt="" loading="lazy" decoding="async"></div>
+{% endif %}{% endwith %}

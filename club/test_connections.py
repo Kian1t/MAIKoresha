@@ -199,7 +199,7 @@ class ConnectionTests(TestCase):
                         self.assertIn(f'href="{url}"', identity)
             self.assertContains(editor, links[provider])
             self.assertContains(editor, "Личные сведения")
-            self.assertNotContains(settings, "Привязанные аккаунты")
+            self.assertNotContains(settings, 'id="connections"')
             self.assertNotContains(settings, "Личные сведения")
             self.assertContains(settings, "private@example.org")
             self.client.post(reverse(provider + "_visibility"), {"visible": "1"})
