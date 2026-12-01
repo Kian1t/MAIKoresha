@@ -79,8 +79,13 @@
   }
 
   const materials = new WeakMap();
-  const resize = new ResizeObserver(entries => {
-    for (const {target} of entries) {
+  const pending = new Set();
+  const onMap = Boolean(document.getElementById("star-stage"));
+  let scheduled = false;
+  function updateTextures() {
+    scheduled = false;
+    for (const target of pending) {
+      if (!target.isConnected) continue;
       const width = target.offsetWidth, height = target.offsetHeight;
       if (!width || !height) continue;
       const {texture, id} = materials.get(target);
@@ -91,6 +96,15 @@
       target.style.setProperty("--lens", "url(#" + id + ")");
       target.classList.add("lens-ready");
     }
+    pending.clear();
+  }
+  const resize = new ResizeObserver(entries => {
+    for (const {target} of entries) pending.add(target);
+    if (!onMap) return updateTextures();
+    if (scheduled) return;
+    scheduled = true;
+    // Let the hit targets paint with the CSS glass fallback first.
+    requestAnimationFrame(() => setTimeout(updateTextures, 0));
   });
   let nextId = 0;
   function attachLens(surface) {
