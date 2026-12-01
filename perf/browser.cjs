@@ -46,10 +46,12 @@ async function login(page, email) {
   }
   assert.ok(code, "Expected a new file-backed login message to the fixture address");
   await page.locator("input[name=code]").fill(code);
-  const submitTime = await page.evaluate(() => performance.timeOrigin + performance.now());
-  await page.locator("form button[type=submit]").first().evaluate(button => button.click());
+  await page.locator("form button[type=submit]").first().evaluate(button => {
+    sessionStorage.setItem("perf-submit-time", performance.timeOrigin + performance.now());
+    button.click();
+  });
   await page.waitForURL(origin + "/");
-  return submitTime;
+  return page.evaluate(() => Number(sessionStorage.getItem("perf-submit-time")));
 }
 
 module.exports = {context, launch, login, origin};

@@ -10,9 +10,18 @@ function observeMap() {
     tasks.push(...list.getEntries().map(e => ({start: e.startTime, duration: e.duration})));
   }).observe({type: "longtask", buffered: true});
   window.mapBench = {tasks, frames: [], drawTimes: [], sampling: false, redraws: 0};
+  window.addEventListener("pagereveal", event => {
+    if (event.viewTransition) {
+      mapBench.transitionStart = performance.now();
+      event.viewTransition.finished.then(() => { mapBench.transitionEnd = performance.now(); });
+    }
+  });
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
-    if (this.canvas.id === "connections") mapBench.redraws++;
+    if (this.canvas.id === "connections") {
+      mapBench.redraws++;
+      mapBench.firstDraw ??= performance.now();
+    }
     return clear.apply(this, args);
   };
   const nativeFrame = window.requestAnimationFrame.bind(window);
@@ -37,6 +46,16 @@ function observeMap() {
         const resources = performance.getEntriesByType("resource").filter(e =>
           e.name.startsWith(location.origin + "/") && e.responseEnd <= ready);
         const nav = performance.getEntriesByType("navigation")[0];
+        const scripts = resources.filter(e => e.initiatorType === "script");
+        mapBench.navigation = {
+          redirectEnd: nav.redirectEnd, fetchStart: nav.fetchStart, dnsEnd: nav.domainLookupEnd,
+          connectEnd: nav.connectEnd, requestStart: nav.requestStart,
+          htmlStart: nav.responseStart, htmlEnd: nav.responseEnd,
+          scriptsEnd: Math.max(0, ...scripts.map(e => e.responseEnd)),
+          domReady: nav.domContentLoadedEventEnd, firstDraw: mapBench.firstDraw || 0,
+          transitionStart: mapBench.transitionStart || 0, transitionEnd: mapBench.transitionEnd || 0,
+          click: ready,
+        };
         mapBench.ready = {
           ready, timestamp: performance.timeOrigin + ready, ttfb: nav.responseStart - nav.requestStart,
           htmlBytes: nav.encodedBodySize,
@@ -181,6 +200,98 @@ async function checkMap(browser, state) {
     await zoom("#zoom-in");
     await page.waitForTimeout(250);
     assert.deepEqual(repeats, [], "Zooming back to a decoded portrait refetched it");
+    if (await page.locator(".map-star").count() > 250) {
+      await page.locator("#reset-map-mode").tap();
+      await page.locator("#overview").tap();
+      await page.waitForTimeout(500);
+      const pickStar = () => page.evaluate(() => {
+        let picked, minimum = Infinity;
+        for (const button of document.querySelectorAll(".map-star:not(.self):not([hidden])")) {
+          const r = button.getBoundingClientRect();
+          const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
+          if (x <= 25 || x >= innerWidth - 60 || y <= 120 || y >= innerHeight - 80 ||
+              document.elementFromPoint(x, y)?.closest(".map-star") !== button) continue;
+          const overlaps = document.elementsFromPoint(x, y).filter(el => el.matches(".map-star")).length;
+          if (overlaps < minimum) { picked = {x, y, id: button.dataset.person}; minimum = overlaps; }
+          if (minimum === 1) break;
+        }
+        return picked;
+      });
+      const selected = await pickStar();
+      await page.touchscreen.tap(selected.x, selected.y);
+      assert.ok(await page.locator("#star-card").isVisible());
+      // The detail response expands and repositions the card. Choose the drag origin after that layout.
+      await page.waitForFunction(() => document.querySelector(".card-relations").textContent !== "Загружаем связи…");
+      const cdp = await ctx.newCDPSession(page);
+      const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", {type, touchPoints: points});
+      const empty = await page.evaluate(() => {
+        for (let y = 130; y < innerHeight - 80; y += 24) {
+          for (let x = 35; x < innerWidth - 65; x += 24) {
+            if ([x - 12, x, x + 24].every(px => ["stars", "connections", "star-stage"]
+              .includes(document.elementFromPoint(px, y)?.id))) return {x, y, id: 1};
+          }
+        }
+      });
+      assert.ok(empty, "Expected exposed map background beside the pinned card");
+      await touch("touchStart", [empty]);
+      await touch("touchMove", [{...empty, x: empty.x + 14}]);
+      await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"), null, {timeout: 5000});
+      assert.equal(await page.locator("#star-card").isVisible(), false);
+      await touch("touchEnd", []);
+      const start = await pickStar();
+      assert.ok(start);
+      const a = {x: start.x + 18, y: start.y, id: 1};
+      const b = {x: start.x + 42, y: start.y + 12, id: 2};
+      await touch("touchStart", [{x: start.x, y: start.y, id: 1}]);
+      await touch("touchMove", [a]);
+      await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"), null, {timeout: 5000});
+      const hit = await page.evaluate(({x, y}) => ({
+        top: document.elementFromPoint(x, y)?.closest(".map-star")?.dataset.person,
+        buttons: document.elementsFromPoint(x, y).filter(el => el.matches(".map-star")).map(el => el.dataset.person),
+      }), a);
+      assert.ok(hit.top && hit.buttons.includes(start.id), "Moved button should remain under the finger: " + JSON.stringify({start, hit}));
+      assert.equal(await page.locator("#star-card").isVisible(), false);
+      const initialScale = await page.locator("#scale").textContent();
+      await touch("touchStart", [a, b]);
+      await touch("touchMove", [a, {...b, x: b.x + 8}]);
+      await page.waitForFunction(value => document.querySelector("#scale").textContent !== value, initialScale);
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator("#star-stage.moving-overview").count(), 0);
+      await touch("touchEnd", []);
+      assert.ok(await page.locator(".map-star:visible").count());
+      for (const [command, eventName] of [["touchEnd", "pointerup"], ["touchCancel", "pointercancel"]]) {
+        const again = await pickStar();
+        await touch("touchStart", [{x: again.x, y: again.y, id: 1}]);
+        await touch("touchMove", [{x: again.x + 14, y: again.y, id: 1}]);
+        await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"));
+        await page.evaluate(type => {
+          window.mapReleased = false;
+          window.addEventListener(type, () => {
+            window.mapReleased = !document.querySelector("#star-stage.moving-overview") &&
+              [...document.querySelectorAll(".map-star:not(.under-touch):not(.self):not([hidden])")].some(button => {
+                const rect = button.getBoundingClientRect();
+                return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+                  ?.closest(".map-star") === button;
+              });
+          }, {once: true});
+        }, eventName);
+        await touch(command, []);
+        assert.equal(await page.evaluate(() => window.mapReleased), true, "Stars should be hit-testable during " + eventName);
+      }
+      const next = await pickStar();
+      await page.evaluate(() => {
+        window.mapTapTargets = {};
+        for (const type of ["pointerdown", "click"]) document.addEventListener(type, event => {
+          if (event.isTrusted) window.mapTapTargets[type] = event.target.closest(".map-star")?.dataset.person;
+        }, {capture: true, once: true});
+      });
+      await page.touchscreen.tap(next.x, next.y);
+      assert.ok(await page.locator("#star-card").isVisible(), "A fresh tap after cancellation should open a card");
+      // Touch target adjustment in a crowded group can choose a neighbour of the pixel hit.
+      const {pointerdown, click} = await page.evaluate(() => window.mapTapTargets);
+      assert.ok(pointerdown && click, "A fresh touch and its click should target native star buttons");
+      assert.ok((await page.locator(".card-profile").getAttribute("href")).endsWith("/" + click + "/"));
+    }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 }
@@ -188,7 +299,7 @@ async function checkMap(browser, state) {
 async function main() {
   const browser = await launch();
   try {
-    let storageState, loginToStar;
+    let storageState, loginToStar, loginNavigation;
     if (process.env.PERF_LOGIN_EMAIL) {
       const auth = await context(browser);
       await auth.addInitScript(observeMap);
@@ -196,8 +307,19 @@ async function main() {
       await configure(page);
       const start = await login(page, process.env.PERF_LOGIN_EMAIL);
       loginToStar = (await waitReady(page)).timestamp - start;
+      loginNavigation = await page.evaluate(() => mapBench.navigation);
       storageState = await auth.storageState();
       await auth.close();
+    }
+    if (process.env.PERF_LOGIN_ONLY) {
+      assert.ok(loginToStar, "Provide the fixture address via PERF_LOGIN_EMAIL");
+      console.log(JSON.stringify({version: browser.version(), loginToStar, loginNavigation}));
+      return;
+    }
+    if (process.env.PERF_CHECK_ONLY) {
+      await checkMap(browser, storageState);
+      console.log("Map browser checks passed");
+      return;
     }
     const rounds = Number(process.env.PERF_REPEATS || 5);
     const rows = [];
