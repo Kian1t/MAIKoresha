@@ -166,6 +166,8 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=9)
     parser.add_argument("--provider-ms", type=int, default=80)
     args = parser.parse_args()
+    if args.repeats < 1 or args.provider_ms < 0:
+        parser.error("Choose at least one sample and a nonnegative provider delay.")
     db = settings.DATABASES["default"]
     if settings.PRODUCTION or db["HOST"] not in {"127.0.0.1", "localhost", "::1"} or not db["NAME"].startswith("perf_"):
         raise SystemExit("Use a local perf_* database.")
