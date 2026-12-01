@@ -14,6 +14,7 @@ from django.db.migrations.recorder import MigrationRecorder
 
 ARCHIVE = "projects_application_archive"
 LEDGER = "club_sqlite_import"
+THUMBNAIL_LEASE = ("club", "0021_thumbnail_lease")
 BASELINE = {
     "club_skill": ("slug", "name", "category"),
     "django_content_type": ("app_label", "model"),
@@ -60,8 +61,9 @@ def check_source(source, tables):
         raise CommandError("Snapshot tables differ from this release.")
     source_history = set(MigrationRecorder(source).applied_migrations())
     target_history = set(MigrationRecorder(connection).applied_migrations())
-    if source_history - target_history or target_history - source_history - {("club", "0020_postgresql")}:
+    if source_history - target_history or target_history - source_history - {("club", "0020_postgresql"), THUMBNAIL_LEASE}:
         raise CommandError("Source and destination migration histories do not match this release.")
+    missing_columns = {"club_cachedthumbnail": ("loading",)} if THUMBNAIL_LEASE not in source_history else {}
     with source.cursor() as cur:
         cur.execute("PRAGMA integrity_check")
         if cur.fetchall() != [("ok",)]:
@@ -71,17 +73,20 @@ def check_source(source, tables):
             raise CommandError("Source contains a broken foreign key.")
         for table, model in tables.items():
             cur.execute(f'PRAGMA table_info("{table}")')
-            if {r[1] for r in cur.fetchall()} != {f.column for f in model._meta.local_concrete_fields}:
+            expected = {f.column for f in model._meta.local_concrete_fields}.difference(missing_columns.get(table, ()))
+            if {r[1] for r in cur.fetchall()} != expected:
                 raise CommandError(f"Snapshot columns differ for {table}.")
-    return ARCHIVE in names
+    return ARCHIVE in names, missing_columns
 
 
-def transfer_table(model, src, dst):
-    fields = [f.attname for f in model._meta.local_concrete_fields]
-    source = model._base_manager.using(src).order_by("pk")
+def transfer_table(model, src, dst, missing=()):
+    fields = [f.attname for f in model._meta.local_concrete_fields if f.column not in missing]
+    source = model._base_manager.using(src).order_by("pk").defer(*missing)
     target = model._base_manager.using(dst).order_by()
     count = 0
     for row in source.iterator(chunk_size=256):
+        for field in missing:
+            setattr(row, field, model._meta.get_field(field).get_default())
         # raw preserves auto_now/auto_now_add and explicit through-model IDs.
         row.save_base(using=dst, raw=True, force_insert=True)
         count += 1
@@ -163,7 +168,7 @@ class Command(BaseCommand):
             with sqlite_connection("snapshot", path.resolve().as_uri() + "?mode=ro") as source:
                 with transaction.atomic(using="snapshot"), transaction.atomic(), connection.cursor() as cur:
                     tables = catalog()
-                    has_archive = check_source(source, tables)
+                    has_archive, missing = check_source(source, tables)
                     names = ", ".join(connection.ops.quote_name(t) for t in sorted({*tables, ARCHIVE, LEDGER}))
                     cur.execute(f"LOCK TABLE {names} IN ACCESS EXCLUSIVE MODE")
                     for table in (ARCHIVE, LEDGER):
@@ -174,7 +179,8 @@ class Command(BaseCommand):
                     cur.execute("SET CONSTRAINTS ALL DEFERRED")
                     for table in BASELINE:
                         cur.execute(f'DELETE FROM "{table}"')
-                    counts = {table: transfer_table(model, "snapshot", "default") for table, model in tables.items()}
+                    counts = {table: transfer_table(model, "snapshot", "default", missing.get(table, ()))
+                              for table, model in tables.items()}
                     if has_archive:
                         counts[ARCHIVE] = transfer_archive(source, connection)
                     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")

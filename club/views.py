@@ -26,7 +26,7 @@ from .map_connections import MAX_DISTANCE, PAGE_SIZE, connection_options, find_c
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
 from .search import published_profiles, search_context
-from .thumbnails import digest
+from .thumbnails import digest, image_errors_uncached
 
 
 def member_only(view=None, *, image=False):
@@ -40,7 +40,7 @@ def member_only(view=None, *, image=False):
             return render(request, "entrance.html", {"denied": True}, status=403)
         request.club_member = member
         return view(request, member, *args, **kwargs)
-    return guarded if image else never_cache(guarded)
+    return image_errors_uncached(guarded) if image else never_cache(guarded)
 
 
 def people_view_context(request, member, view, open_search=False, *, include_matches=True):

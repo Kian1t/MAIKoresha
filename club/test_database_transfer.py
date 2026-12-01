@@ -20,7 +20,7 @@ from projects.models import ProjectCover
 from .email_codes import code_digest, consume, deliver_next, delivery_code
 from .groups import cohort, study_course
 from .management.commands import import_sqlite
-from .models import EmailCode, MailDelivery, Membership, Profile, Project, Skill, UploadedAvatar, VerifiedEmail
+from .models import CachedThumbnail, EmailCode, MailDelivery, Membership, Profile, Project, Skill, UploadedAvatar, VerifiedEmail
 
 
 class DatabaseFunctionTests(TestCase):
@@ -39,8 +39,14 @@ class DatabaseFunctionTests(TestCase):
 class ImportTests(unittest.TestCase):
     databases = {"default"}
 
-    @override_settings(DEMO_MODE=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_snapshot_identity_atomicity_bytes_permissions_and_sequences(self):
+        self.check_snapshot(legacy=False)
+
+    def test_import_pre_lease_snapshot(self):
+        self.check_snapshot(legacy=True)
+
+    @override_settings(DEMO_MODE=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def check_snapshot(self, legacy):
         sink = StringIO()
         with tempfile.TemporaryDirectory() as folder, transaction.atomic():
             path = Path(folder) / "frozen.sqlite3"
@@ -58,6 +64,7 @@ class ImportTests(unittest.TestCase):
                 photo = buffer.getvalue()
                 UploadedAvatar.objects.using("fixture").create(member=member, image=photo)
                 ProjectCover.objects.using("fixture").create(project=project, image=photo, digest=hashlib.sha256(photo).hexdigest())
+                CachedThumbnail.objects.using("fixture").create(pk="old-cache", image=photo)
                 address = "transfer@mai.education"
                 VerifiedEmail.objects.using("fixture").create(member=member, address=address, kind="mai")
                 code = EmailCode(member=member, address=address, purpose="login")
@@ -67,6 +74,8 @@ class ImportTests(unittest.TestCase):
                 MailDelivery.objects.using("fixture").create(challenge=code, available_at=timezone.now())
                 retired = user_model.objects.using("fixture").create(id=7331, username="retired")
                 retired.delete(using="fixture")
+                if legacy:
+                    call_command("migrate", "club", "0020", database="fixture", verbosity=0, interactive=False, skip_checks=True)
             with path.open("rb") as handle:
                 digest = hashlib.file_digest(handle, "sha256").hexdigest()
             path.with_suffix(".sqlite3.json").write_text(json.dumps({
@@ -88,8 +97,8 @@ class ImportTests(unittest.TestCase):
             initial_skills = list(Skill.objects.values_list())
             transfer = import_sqlite.transfer_table
 
-            def fault(model, src, dst):
-                count = transfer(model, src, dst)
+            def fault(model, src, dst, missing=()):
+                count = transfer(model, src, dst, missing)
                 if model is Project:
                     raise CommandError("Simulated interruption")
                 return count
@@ -101,6 +110,9 @@ class ImportTests(unittest.TestCase):
             load()
             self.assertEqual(bytes(UploadedAvatar.objects.get(pk=member.pk).image), photo)
             self.assertEqual(bytes(ProjectCover.objects.get(pk=project.pk).image), photo)
+            cached = CachedThumbnail.objects.get(pk="old-cache")
+            self.assertEqual(bytes(cached.image), photo)
+            self.assertFalse(cached.loading)
             self.assertTrue(user_model.objects.get(pk=user.pk).user_permissions.filter(pk=perm.pk).exists())
             self.assertEqual(MailDelivery.objects.get().challenge.created, code.created)
             self.assertTrue(deliver_next())

@@ -7,7 +7,7 @@ from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_safe
 from PIL import Image, ImageOps
 
 from .models import Membership, UploadedAvatar
@@ -88,11 +88,11 @@ def thumbnail_bytes(owner, size=64):
         return webp(BytesIO(data), (size, size))
 
     key = owner.thumbnail_key if size == 64 else digest(f"avatar:{size}:{owner.thumbnail_key}")
-    return cached_thumbnail(key, load)
+    return cached_thumbnail(key, load, report_pending=True)
 
 
 @member_only(image=True)
-@require_GET
+@require_safe
 def avatar_thumbnail(request, member, member_id, version, size=64):
     if member.pk == member_id:
         owner = member

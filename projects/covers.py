@@ -225,7 +225,8 @@ def repository_thumbnail(repository, *, refresh=False, existing_only=False):
             return b""
         return webp(BytesIO(download(project["avatar_url"], ["gitlab.com", "gitlab-static.net"])), (640, 320))
 
-    return cached_thumbnail(cover_version(repository), load, refresh=refresh, existing_only=existing_only)
+    return cached_thumbnail(cover_version(repository), load, refresh=refresh, existing_only=existing_only,
+                            report_pending=existing_only)
 
 
 def request_repository_cover(repository, *, refresh=False):
@@ -241,7 +242,7 @@ def request_repository_cover(repository, *, refresh=False):
 def available_repository_covers():
     # A due row is shown on the page so its lazy image request can start the import.
     # Permanent misses and transient failures still inside their retry window stay hidden.
-    return CachedThumbnail.objects.filter(~Q(image=b"") | Q(retry_at__lte=timezone.now()))
+    return CachedThumbnail.objects.filter(~Q(image=b"") | Q(loading=True) | Q(retry_at__lte=timezone.now()))
 
 
 def attach_cached_covers(projects):

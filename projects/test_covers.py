@@ -16,6 +16,29 @@ from projects.covers import cover_version
 
 
 class CoverTests(TestCase):
+    @patch("projects.covers.GitHubCover.load")
+    def test_second_reader_retries_while_first_reader_imports_cover(self, load):
+        project = Project.objects.create(owner=self.author, title="Обложка", repository_url=self.fields["repository_url"])
+        self.client.post(reverse("projects:refresh_cover", args=[project.pk]))
+        url = project.cover_url
+        member = Membership.objects.create(user=get_user_model().objects.create_user("reader"), is_active=True)
+        reader = self.client_class()
+        reader.force_login(member.user)
+
+        def finish_import():
+            # Interleave the second request after lease acquisition, before the first writes any bytes.
+            self.assertContains(reader.get(reverse("projects:detail", args=[project.pk])), url)
+            waiting = reader.get(url)
+            self.assertEqual(waiting.status_code, 503)
+            self.assertIn("Retry-After", waiting)
+            self.assertIn("no-store", waiting["Cache-Control"])
+            return self.png
+
+        load.side_effect = finish_import
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(reader.get(url).content, self.png)
+        load.assert_called_once()
+
     def setUp(self):
         member = Membership.objects.create(user=get_user_model().objects.create_user("author"), is_active=True)
         self.author = Profile.objects.create(member=member, name="Автор")
@@ -59,7 +82,11 @@ class CoverTests(TestCase):
             fetch.side_effect = HTTPError(repository, status, "", {}, None)
             self.client.post(reverse("projects:new"), {**self.fields, "repository_url": repository})
             project = Project.objects.get(repository_url=repository)
-            self.assertEqual(self.client.get(project.cover_url).status_code, 404)
+            url = project.cover_url
+            missing = self.client.get(url)
+            self.assertEqual(missing.status_code, 404)
+            self.assertIn("no-store", missing["Cache-Control"])
+            self.assertEqual(self.client.head(url).status_code, 404)
             self.assertEqual(project.cover_url, "")
             self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
             self.assertEqual(fetch.call_count, index + 1)

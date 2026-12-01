@@ -201,6 +201,7 @@
     const img = new Image(32, 32);
     img.alt = ""; img.className = "star-portrait"; img.decoding = "async"; img.fetchPriority = "low";
     const url = item.person.avatar;
+    img.onerror = () => retryPendingPhoto(img, () => item.person.avatar === url);
     img.onload = () => {
       if (item.person.avatar !== url) return;
       img.classList.add("ready");

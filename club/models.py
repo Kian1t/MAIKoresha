@@ -105,6 +105,7 @@ class CachedThumbnail(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     image = models.BinaryField(default=bytes)
     retry_at = models.DateTimeField(null=True)
+    loading = models.BooleanField(default=False, db_default=False)
 
 
 class EmailCode(models.Model):

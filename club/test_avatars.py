@@ -91,6 +91,28 @@ class AvatarTests(TestCase):
         self.assertContains(self.client.get(self.public), self.uploaded)
 
     @patch("club.avatars.download")
+    def test_concurrent_thumbnail_can_revalidate_after_first_fill(self, download):
+        image = BytesIO()
+        Image.new("RGB", (128, 128), "orange").save(image, "JPEG")
+        self.link("github")
+        url = Membership.objects.get(pk=self.owner.pk).thumbnail_url
+        reader = self.client_class()
+        reader.force_login(self.viewer.user)
+
+        def finish_download(*args):
+            waiting = reader.head(url)
+            self.assertEqual(waiting.status_code, 503)
+            self.assertIn("no-store", waiting["Cache-Control"])
+            self.assertIn("Retry-After", waiting)
+            return image.getvalue()
+
+        download.side_effect = finish_download
+        first = self.client.get(url)
+        self.assertEqual(reader.head(url).status_code, 200)
+        self.assertEqual(reader.get(url).content, first.content)
+        download.assert_called_once()
+
+    @patch("club.avatars.download")
     def test_select_provider_defers_download_until_image_request(self, download):
         image = BytesIO()
         Image.new("RGB", (128, 128), "red").save(image, "JPEG")

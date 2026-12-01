@@ -1,5 +1,6 @@
 import hashlib
 from datetime import timedelta
+from functools import wraps
 from http.client import HTTPException
 from io import BytesIO
 from urllib.error import HTTPError, URLError
@@ -8,15 +9,34 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.utils import timezone
-from django.utils.cache import get_conditional_response, patch_vary_headers
+from django.utils.cache import add_never_cache_headers, get_conditional_response, patch_vary_headers
 from PIL import Image, ImageOps
 
 from .models import CachedThumbnail
 
 
 MAX_BYTES = 5 * 1024 * 1024
+
+
+class ThumbnailPending(Exception):
+    """Another request is filling the shared cache entry."""
+
+
+def image_errors_uncached(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        try:
+            response = view(request, *args, **kwargs)
+        except ThumbnailPending:
+            response = HttpResponse(status=503, headers={"Retry-After": "1"})
+        except Http404:
+            response = HttpResponse(status=404)
+        if response.status_code not in (200, 304):
+            add_never_cache_headers(response)
+        return response
+    return wrapped
 
 
 def digest(value):
@@ -84,22 +104,29 @@ def download(url, allowed_domains, *, head_only=False, accept=None, timeout=4):
         return data
 
 
-def cached_thumbnail(key, load, *, refresh=False, existing_only=False):
+def cached_thumbnail(key, load, *, refresh=False, existing_only=False, report_pending=False):
     """Lease a cache miss outside the network request, including across worker processes."""
+    def current(row):
+        if report_pending and row.loading and not row.image:
+            raise ThumbnailPending()
+        return bytes(row.image)
+
     now = timezone.now()
     hit = CachedThumbnail.objects.filter(pk=key).first()
     if existing_only and hit is None:
         return b""
     if not refresh and hit is not None and (hit.retry_at is None or hit.retry_at > now):
-        return bytes(hit.image)
+        return current(hit)
     lease = now + timedelta(seconds=45)
     with transaction.atomic():
-        row, created = CachedThumbnail.objects.select_for_update().get_or_create(pk=key, defaults={"retry_at": lease})
+        row, created = CachedThumbnail.objects.select_for_update().get_or_create(
+            pk=key, defaults={"retry_at": lease, "loading": True})
         if not created:
             if not refresh and (row.retry_at is None or row.retry_at > now):
-                return bytes(row.image)
+                return current(row)
             row.retry_at = lease
-            row.save(update_fields=["retry_at"])
+            row.loading = True
+            row.save(update_fields=["retry_at", "loading"])
     retry = None
     try:
         image = load()
@@ -111,5 +138,5 @@ def cached_thumbnail(key, load, *, refresh=False, existing_only=False):
         image, retry = b"", timezone.now() + timedelta(minutes=10)
     except (ValidationError, ValueError, KeyError, TypeError):
         image = b""
-    CachedThumbnail.objects.filter(pk=key, retry_at=lease).update(image=image, retry_at=retry)
+    CachedThumbnail.objects.filter(pk=key, retry_at=lease).update(image=image, retry_at=retry, loading=False)
     return image

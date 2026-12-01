@@ -8,7 +8,7 @@ from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.vary import vary_on_headers
-from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.http import require_GET, require_POST, require_http_methods, require_safe
 
 from club.models import Contribution, Membership, Profile
 from club.thumbnails import digest, private_webp
@@ -57,7 +57,7 @@ def gallery(request, member, mine=False):
 
 
 @member_only(image=True)
-@require_GET
+@require_safe
 def cover(request, member, pk, version):
     project = get_object_or_404(published_projects(), pk=pk)
     if hasattr(project, "cover") and project.cover.digest == version:
