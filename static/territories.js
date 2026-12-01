@@ -5,14 +5,26 @@ function buildTerritories(groups) {
   const unitX = Math.sqrt(3) * step / 2, unitY = step / 2;
   const corners = [[1,-1], [1,1], [0,2], [-1,1], [-1,-1], [0,-2]];
   const cells = new Map();
+  // Every cell and adjacent hex corner fits within one row of this width.
+  // A numeric key keeps the same insertion order without allocating six strings per cell.
+  let leftEdge = Infinity, rightEdge = -Infinity;
+  for (const group of groups) {
+    if (!group.group) continue;
+    const {x, y} = group.hub;
+    group.radius ??= Math.max(85, ...group.members.map(n => Math.hypot(n.x - x, n.y - y))) + 75;
+    const reach = group.radius * Math.max(1, group.stretch || 1) + 40;
+    leftEdge = Math.min(leftEdge, x - reach);
+    rightEdge = Math.max(rightEdge, x + reach);
+  }
+  const stride = Math.ceil((rightEdge - leftEdge) / unitX) + 8;
   for (const group of groups) {
     group.border = new Map();
     if (!group.group) continue;
     const {x, y} = group.hub;
-    const radius = group.radius ?? Math.max(85, ...group.members.map(n => Math.hypot(n.x - x, n.y - y))) + 75;
+    const radius = group.radius;
     const stretch = group.stretch || 1, tilt = group.tilt || 0;
     const reach = radius * Math.max(1, stretch) + 40;
-    group.radius = radius;
+    const cosTilt = Math.cos(tilt), sinTilt = Math.sin(tilt);
     for (let row = Math.floor((y - reach) / (3 * unitY)); row <= (y + reach) / (3 * unitY); row++) {
       const left = (x - reach) / (2 * unitX) - row / 2;
       const right = (x + reach) / (2 * unitX) - row / 2;
@@ -21,12 +33,13 @@ function buildTerritories(groups) {
         const px = i * unitX, py = j * unitY;
         const dx = px - x + 17 * Math.sin(py / 48) + 11 * Math.cos((px + py) / 33);
         const dy = py - y + 19 * Math.sin(px / 63) + 9 * Math.sin((px - py) / 29);
-        const rx = (dx * Math.cos(tilt) + dy * Math.sin(tilt)) / stretch;
-        const ry = -dx * Math.sin(tilt) + dy * Math.cos(tilt);
+        const rx = (dx * cosTilt + dy * sinTilt) / stretch;
+        const ry = -dx * sinTilt + dy * cosTilt;
         const score = (rx * rx + ry * ry) / (radius * radius);
         if (score > 1) continue;
-        const key = i + "," + j;
-        if (!cells.has(key) || score < cells.get(key).score) cells.set(key, {i, j, group, score});
+        const key = j * stride + i;
+        const previous = cells.get(key);
+        if (!previous || score < previous.score) cells.set(key, {i, j, group, score});
       }
     }
   }
@@ -34,8 +47,8 @@ function buildTerritories(groups) {
   for (const {i, j, group} of cells.values()) {
     for (let k = 0; k < corners.length; k++) {
       const [ax, ay] = corners[k], [bx, by] = corners[(k + 1) % 6];
-      if (cells.get((i + ax + bx) + "," + (j + ay + by))?.group === group) continue;
-      const a = (i + ax) + "," + (j + ay);
+      if (cells.get((j + ay + by) * stride + i + ax + bx)?.group === group) continue;
+      const a = (j + ay) * stride + i + ax;
       group.border.set(a, [i + bx, j + by]);
     }
   }
@@ -52,7 +65,7 @@ function buildTerritories(groups) {
         ring.push([i * unitX, j * unitY]);
         group.extentX = Math.max(group.extentX, Math.abs(i * unitX));
         group.extentY = Math.max(group.extentY, Math.abs(j * unitY));
-        key = i + "," + j;
+        key = j * stride + i;
       }
       if (ring.length < 3) continue;
       // Two passes round the hex stair-steps without separating shared borders.

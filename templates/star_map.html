@@ -4,12 +4,12 @@
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
 <link rel="stylesheet" href="{% static 'star-map.css' %}?v=plain-star-labels">
-<script defer src="{% static 'galaxy-loader.js' %}?v=infinite"></script>
+<script defer src="{% static 'galaxy-loader.js' %}?v=visible-regions"></script>
 <script defer src="{% static 'star-card.js' %}?v=paths"></script>
-<script defer src="{% static 'map-connections.js' %}?v=all-shortest-paths-2"></script>
+<script defer src="{% static 'map-connections.js' %}?v=route-input-3"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
-<script defer src="{% static 'territories.js' %}?v=2"></script>
-<script defer src="{% static 'star-map.js' %}?v=all-shortest-paths-2"></script>
+<script defer src="{% static 'territories.js' %}?v=3"></script>
+<script defer src="{% static 'star-map.js' %}?v=visible-regions"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title">
@@ -51,5 +51,5 @@
 </section>
 {% endblock %}
 {% block people_data %}
-{{ sky|json_script:"galaxy-map" }}
+{{ sky_script }}
 {% endblock %}

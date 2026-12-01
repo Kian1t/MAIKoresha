@@ -2,27 +2,25 @@
    successful pages, and the least-served visible region gets the next turn. */
 function createSkyLoader(stage, sky, receive, projectChanged) {
   const regions = new Map(), teams = new Map(), active = new Map();
-  const ownGalaxy = sky.people.find(person => person.self)?.region.split(":")[0];
   const retry = document.getElementById("retry-sky");
   for (const galaxy of sky.galaxies) for (const cluster of galaxy.clusters) {
     const first = cluster.id === sky.nearest;
-    regions.set(cluster.id, {id: cluster.id, galaxy: galaxy.id, kind: "region", served: 0,
+    regions.set(cluster.id, {id: cluster.id, kind: "region", served: 0,
       after: first ? sky.after : 0, done: first && sky.after === null});
   }
-  let area = sky.nearest, galaxy = ownGalaxy, project = null, started = false, turn = 0;
+  let area = sky.nearest, nearest = area, project = null, started = false, turn = 0;
   let visible = new Set();
   function score(job) {
-    if (job.kind === "project") return 5;
-    if (visible.has(job.id)) return 4;
-    if (job.id === area) return 3;
-    if (job.galaxy === galaxy) return 2;
-    return Number(job.galaxy === ownGalaxy);
+    if (job.kind === "project") return 3;
+    return visible.has(job.id) ? 2 : Number(job.id === area);
   }
   function candidates() {
-    const jobs = [...regions.values()];
+    const jobs = [...visible].map(id => regions.get(id));
+    if (regions.has(area) && !visible.has(area)) jobs.push(regions.get(area));
     if (project) jobs.push(teams.get(project));
     return jobs.filter(job => !job.done && !job.failed)
-      .sort((a, b) => score(b) - score(a) || a.served - b.served);
+      .sort((a, b) => score(b) - score(a) || a.served - b.served ||
+        Number(b.id === nearest) - Number(a.id === nearest));
   }
   function wake() {
     if (!started) return;
@@ -70,9 +68,10 @@ function createSkyLoader(stage, sky, receive, projectChanged) {
   };
   return {
     start() { started = true; wake(); },
-    focus(g, cluster) { galaxy = g; area = cluster; wake(); },
-    viewport(ids) {
-      if (ids.length === visible.size && ids.every(id => visible.has(id))) return;
+    focus(cluster) { area = cluster; wake(); },
+    viewport(ids, closest) {
+      if (closest === nearest && ids.length === visible.size && ids.every(id => visible.has(id))) return;
+      nearest = closest;
       visible = new Set(ids);
       wake();
     },

@@ -1,3 +1,5 @@
+import json
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -12,6 +14,18 @@ class GalaxyMapTests(TestCase):
         user = get_user_model().objects.create_user(name)
         member = Membership.objects.create(user=user, is_active=True)
         return Profile.objects.create(member=member, name=name, study_group=group, **fields)
+
+    def test_map_json_round_trips_unicode_and_html_delimiters(self):
+        name = "Юля </script> & <звезда>"
+        viewer = self.person(name, "М8О-101БВ-26")
+        self.client.force_login(viewer.member.user)
+        document = self.client.get(reverse("home")).content.decode()
+        payload = document.split('<script id="galaxy-map" type="application/json">', 1)[1].split("</script>", 1)[0]
+        self.assertIn("Юля", payload)
+        person = json.loads(payload)["people"][0]
+        self.assertEqual(person["name"], name)
+        page = self.client.get(reverse("star_page"), {"region": person["region"]})
+        self.assertEqual(page.json()["people"], [person])
 
     def test_connections_without_shared_project_and_empty_states(self):
         viewer = self.person("Viewer", "М8О-101Б-26")
@@ -89,7 +103,8 @@ class GalaxyMapTests(TestCase):
         web.member.is_active = False
         web.member.save()
         self.assertEqual(self.client.get(reverse("star_card", args=[web.pk])).status_code, 404)
-        self.assertNotContains(self.client.get(reverse("star_page"), {"project": project.pk}), '"name": "Web"')
+        visible = self.client.get(reverse("star_page"), {"project": project.pk}).json()["people"]
+        self.assertNotIn(web.pk, [p["id"] for p in visible])
         self.client.logout()
         for route, args in [("map_projects", []), ("star_page", []), ("star_card", [owner.pk])]:
             self.assertEqual(self.client.get(reverse(route, args=args)).status_code, 302)

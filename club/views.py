@@ -9,6 +9,7 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.html import json_script
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.vary import vary_on_headers
@@ -75,7 +76,8 @@ def home(request, member):
         context["people"] = [galaxies.star(row["person"], member) for row in context["matches"]] if context["filtered"] else []
         return render(request, "star_results.html", context)
     sky = galaxies.first_sky(member)
-    context.update(sky=sky, has_profile=any(p["self"] for p in sky["people"]), defer_catalog=True)
+    context.update(sky=sky, sky_script=json_script(sky, "galaxy-map", encoder=galaxies.MapJSONEncoder),
+                   has_profile=any(p["self"] for p in sky["people"]), defer_catalog=True)
     return render(request, "star_map.html", context)
 
 
@@ -91,7 +93,7 @@ def star_page(request, member):
         query = galaxies.cohort_profiles(request.GET["region"])
     else:
         return HttpResponseBadRequest()
-    return JsonResponse(galaxies.page(query, member, int(after)))
+    return JsonResponse(galaxies.page(query, member, int(after)), encoder=galaxies.MapJSONEncoder)
 
 
 def positive_id(value):
