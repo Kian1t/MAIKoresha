@@ -2,14 +2,14 @@
 
 ## Экземпляры и данные
 
-Один релиз обслуживает две независимые среды. До перехода использовался коммит `f8ac0e6`, Gunicorn и отдельный `manage.py deliver_mail`. Прежние и новые тома сохраняются при пересборке. Основной домен и демодомен продолжают использовать прежние HTTPS-прокси с исходным Host, X-Forwarded-Proto и проверенным X-Real-IP.
+Один релиз обслуживает две среды. До перехода использовался коммит `f8ac0e6`, Gunicorn и отдельный `manage.py deliver_mail`. Прежние и новые тома сохраняются при пересборке. TLS завершается на прокси VPS. Его конфигурацию ведёт администратор вне репозитория.
 
 | Среда | Проект Compose | Прежний том и SQLite-файл | Новый том PostgreSQL | База и одноимённая роль | Порт веба |
 | --- | --- | --- | --- | --- | --- |
 | Основная | maikoresha | maikoresha_data, /data/db.sqlite3 | maikoresha_pgdata | maikoresha_main | 8000 |
 | Демо | maikoresha-demo | maikoresha-demo_data, /data/demo.sqlite3 | maikoresha-demo_pgdata | maikoresha_demo | 8078 |
 
-Сервисы `web`, `mail` и `release` подключаются к `db:5432` в сети своего Compose-проекта. PostgreSQL 18 хранит данные в томе, смонтированном в `/var/lib/postgresql`. Бинарные изображения, кеш миниатюр, сессии, очередь и коды входят в базу. Старый том подключён к приложению только для чтения. На хосте со своими именами проектов или путями проверьте реальные монтирования командой `docker inspect --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}' "$(docker compose ps -q web)"` в окружении каждого старого экземпляра. Проверьте прежние `DJANGO_DB_PATH` и `DJANGO_DEMO_DB_PATH` внутри контейнера; сохраните текущую ревизию и адреса.
+Сервисы `web`, `mail` и `release` подключаются к `db:5432` в сети своего Compose-проекта. PostgreSQL 18 хранит данные в томе, смонтированном в `/var/lib/postgresql`. Бинарные изображения, кеш миниатюр, сессии, очередь и коды входят в базу. Только `release` получает старый том в режиме чтения и том резервных копий для записи. На хосте со своими именами проектов или путями проверьте реальные монтирования командой `docker inspect --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}' "$(docker compose ps -q web)"` в окружении каждого старого экземпляра. Проверьте прежние `DJANGO_DB_PATH` и `DJANGO_DEMO_DB_PATH` внутри контейнера и сохраните текущую ревизию и адреса.
 
 ## Подготовка окружения
 
@@ -60,11 +60,11 @@ docker compose up -d --no-deps mail
 ## Резервное копирование и восстановление
 
 ```sh
-docker compose exec -T web python manage.py backup_db --directory /backups
+docker compose run --rm -T --no-deps release python manage.py backup_db --directory /backups
 # На свежей базе восстановления: заранее укажите роль владельца нужной среды.
 docker compose exec -T db createdb -U postgres -O maikoresha_demo restore_check
 docker compose exec -T db psql -U postgres -d postgres -c "REVOKE CONNECT ON DATABASE restore_check FROM PUBLIC; ALTER DATABASE restore_check SET maikoresha.instance TO 'demo';"
-docker compose exec -T web pg_restore --single-transaction --exit-on-error --no-owner --no-acl -d restore_check /backups/ИМЯ.dump
+docker compose run --rm -T --no-deps release pg_restore --single-transaction --exit-on-error --no-owner --no-acl -d restore_check /backups/ИМЯ.dump
 docker compose exec -T web psql -d restore_check -c 'SELECT instance, imported_at FROM club_sqlite_import'
 ```
 
@@ -86,12 +86,19 @@ docker compose run --rm --no-deps release python manage.py export_sqlite /backup
 
 ## Почта, HTTPS и журналы
 
-В production коды по умолчанию отправляет процесс `mail`. Запрос на вход и постановка письма в очередь используют одну транзакцию. Очередь переживает перезапуск. Временная ошибка приводит к повторной попытке, максимум четыре отправки в пределах исходных десяти минут. После сбоя в момент подтверждения SMTP возможен повтор того же письма. Новый запрос кода отменяет предыдущий. Ошибки доставки видны в stderr процесса `mail` c номером попытки и типом ошибки. Ошибки запросов Django и Gunicorn попадают в журнал `web`.
+В production обязательна очередь (`QUEUE_EMAIL=1`), письма отправляет процесс `mail`. Запрос на вход и постановка письма в очередь используют одну транзакцию. Очередь переживает перезапуск. Временная ошибка приводит к повторной попытке, максимум четыре отправки в пределах исходных десяти минут. После сбоя в момент подтверждения SMTP возможен повтор того же письма. Новый запрос кода отменяет предыдущий. Ошибки доставки видны в stderr процесса `mail` c номером попытки и типом ошибки. Ошибки запросов Django и Gunicorn попадают в журнал `web`.
 
 Для локальной проверки очереди задайте `QUEUE_EMAIL=1` и запустите `python manage.py deliver_mail` рядом с `runserver`. С настройками разработки без SMTP письма появятся в `.local-mail/` основного сайта или `.local-mail-demo/` демо. Тайм-аут SMTP задаёт `SMTP_TIMEOUT` в секундах, по умолчанию 10.
 
 Production включает редирект на HTTPS, HSTS на год и защищённые cookies. Выполняйте `python manage.py check --deploy` с реальными переменными сервера. Предупреждения о HSTS для поддоменов и preload ожидаемы с настройками примера. Включайте `DJANGO_HSTS_SUBDOMAINS=1` и `DJANGO_HSTS_PRELOAD=1`, когда владелец домена готов поддерживать HTTPS для соответствующих поддоменов и использовать preload.
 
+Для каждого домена администратор проверяет маршрутизацию на соответствующий loopback-порт, точные `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` и отдельный секрет Django. На границе доверия прокси должен сам перезаписывать `X-Forwarded-Proto` и `X-Real-IP`. Для Nginx, который непосредственно принимает HTTPS от клиента, в соответствующем location задайте `proxy_set_header Host $host`, `proxy_set_header X-Forwarded-Proto $scheme` и `proxy_set_header X-Real-IP $remote_addr`. Если перед VPS стоит ещё один прокси, восстановление исходного адреса требует списка его доверенных сетей. Проверьте эти настройки перед включением `DJANGO_TRUST_PROXY_HTTPS=1`.
+
 ## CI/CD
 
-CI прогоняет тесты в SQLite и PostgreSQL, импортирует тестовые SQLite-базы в оба Compose-проекта, проверяет HTTPS-настройки, статику, восстановление дампа и обратный экспорт. Автодеплой включается переменной репозитория `AUTO_DEPLOY=true`. В GitHub Environment `production` задаются `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY` и `DEPLOY_KNOWN_HOSTS`. На сервере должны быть готовы оба env-файла, прежние тома и HTTPS-прокси. Релиз запускается последовательно для демо и основной среды; ошибка в демо останавливает цепочку.
+1. Администратор VPS удаляет опубликованный ранее ключ из всех применимых `authorized_keys`, в том числе у root и прежнего пользователя деплоя. Проверяет дополнительные источники ключей, настроенные в sshd, и журналы входа с момента раскрытия. Для отчёта достаточно отпечатка старой публичной части, перечня проверенных пользователей и даты отзыва.
+2. Выделите для GitHub Actions новую пару ключей и отдельного пользователя без sudo. Ему нужны запись в checkout `/srv/maikoresha` и собственный домашний каталог, чтение двух env-файлов и доступ к Docker Compose для обоих проектов. Доступ к обычному Docker-сокету или членство в группе `docker` даёт полномочия уровня root на хосте. Для изоляции используйте rootless Docker этого пользователя. При переходе перенесите данные обоих экземпляров в тома выбранного Docker-демона и проверьте их восстановление до переключения.
+3. Из проверенной версии ветки администратор устанавливает обработчик в каталог, изменяемый только root, командой `install -o root -g root -m 0755 ops/ci-deploy.sh /usr/local/libexec/maikoresha-ci-deploy` (заранее создайте каталог). В `authorized_keys` пользователя деплоя перед новой публичной частью укажите `restrict,command="/usr/local/libexec/maikoresha-ci-deploy"`. Ограниченная команда принимает SHA, сверяет его с текущей `origin/main` и обновляет сначала демо, затем основной экземпляр. Установите обработчик и настройте новый ключ **до** первого запуска обновлённого workflow.
+4. В GitHub Environment `production` задайте `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY` и `DEPLOY_KNOWN_HOSTS`. Приватная часть нового клиентского ключа предназначена только для этого Environment. Публичный ключ сервера для known_hosts и его отпечаток сверьте через доверенную консоль VPS. Удалите одноимённые старые секреты репозитория и организации, доступные этому репозиторию. Ограничьте ветки окружения веткой `main`, включите её защиту с обязательным статусом `verify` и запретите обход этого правила. Успех проверок контролирует GitHub. Сервер сверяет SHA с вершиной ветки и прерывает выкладку при локальных изменениях в checkout. Если это произошло, разберите изменения отдельно и сохраните нужные правки в Git.
+
+CI настроен на тесты в SQLite и PostgreSQL, импорт тестовых SQLite-баз в оба Compose-проекта, проверку HTTPS-настроек, статики, изоляции томов, восстановление дампов и обратный экспорт. Переменная репозитория `AUTO_DEPLOY=true` разрешает деплой после успешной проверки push в `main`. Ошибка выкладки демо останавливает переход к основной среде.

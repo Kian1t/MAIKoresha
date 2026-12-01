@@ -20,6 +20,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Test the restricted SSH deployment command
+        run: sh ops/test-ci-deploy.sh
       - name: Tests and migration drift
         env:
           DJANGO_ENV: development
@@ -33,7 +35,7 @@ jobs:
           for instance in demo main; do
             export APP_ENV_FILE="$PWD/.env.$instance"
             cp .env.example "$APP_ENV_FILE"
-            for key in DJANGO_SECRET_KEY PGPASSWORD POSTGRES_PASSWORD; do
+            for key in DJANGO_SECRET_KEY PGPASSWORD POSTGRES_PASSWORD SMTP_PASSWORD GITHUB_CLIENT_SECRET HH_CLIENT_SECRET TELEGRAM_CLIENT_SECRET; do
               echo "$key=$(openssl rand -hex 36)" >> "$APP_ENV_FILE"
             done
             echo 'SMTP_HOST=smtp.example.org' >> "$APP_ENV_FILE"
@@ -50,13 +52,18 @@ jobs:
             docker volume create "${COMPOSE_PROJECT_NAME}_data"
             docker run --rm -v "${COMPOSE_PROJECT_NAME}_data:/data" -v "$PWD/$file:/source:ro" alpine cp /source "/data/$file"
             sh ops/deploy.sh
+            docker compose exec -T db sh -ec 'test -z "$DJANGO_SECRET_KEY$SMTP_PASSWORD$GITHUB_CLIENT_SECRET$HH_CLIENT_SECRET$TELEGRAM_CLIENT_SECRET"'
             docker compose exec -T -e DJANGO_HSTS_SUBDOMAINS=1 -e DJANGO_HSTS_PRELOAD=1 web python manage.py check --deploy --fail-level WARNING
             curl -fsS -H 'Host: club.example.org' -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port/static/club.css" -o /dev/null
-            dump=$(docker compose exec -T web python manage.py backup_db --directory /backups)
+            for service in web mail; do
+              mounts=$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$(docker compose ps -q "$service")")
+              if printf '%s\n' "$mounts" | grep -Eq '^/(data|backups)$'; then exit 1; fi
+            done
+            dump=$(docker compose run --rm -T --no-deps release python manage.py backup_db --directory /backups)
             docker compose exec -T db createdb -U postgres -O "maikoresha_$instance" restore_check
-            docker compose exec -T web pg_restore -1 --no-owner --no-acl -d restore_check "$dump"
+            docker compose run --rm -T --no-deps release pg_restore -1 --no-owner --no-acl -d restore_check "$dump"
             docker compose exec -T web psql -d restore_check -Atc "select instance from club_sqlite_import" | grep -Fx "$instance"
-            docker compose exec -T web python manage.py export_sqlite "/backups/rollback.sqlite3" --instance "$instance"
+            docker compose run --rm -T --no-deps release python manage.py export_sqlite "/backups/rollback.sqlite3" --instance "$instance"
           done
       - if: failure()
         run: |
@@ -75,18 +82,9 @@ jobs:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
+          umask 077
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" sh -s -- "$GITHUB_SHA" <<'REMOTE'
-          set -eu
-          cd /srv/maikoresha
-          exec 9>"$HOME/.maikoresha-deploy.lock"
-          flock -x 9
-          git fetch origin main
-          [ "$(git rev-parse FETCH_HEAD)" = "$1" ] || exit 0
-          git checkout --detach "$1"
-          COMPOSE_FILE=compose.yaml:compose.demo.yaml COMPOSE_PROJECT_NAME=maikoresha-demo APP_ENV_FILE=/etc/maikoresha-demo.env APP_RELEASE="$1" sh ops/deploy.sh
-          COMPOSE_FILE=compose.yaml COMPOSE_PROJECT_NAME=maikoresha APP_ENV_FILE=/etc/maikoresha.env APP_RELEASE="$1" sh ops/deploy.sh
-          REMOTE
+          ssh -T -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o GlobalKnownHostsFile=/dev/null "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA"

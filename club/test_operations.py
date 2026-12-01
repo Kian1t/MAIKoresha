@@ -1,13 +1,17 @@
+import os
 import re
+import runpy
 from datetime import timedelta
+from pathlib import Path
 from smtplib import SMTPDataError
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +20,18 @@ from projects.models import TeamOpening
 from .email_codes import LIFETIME, deliver_next
 from .models import EmailCode, MailDelivery, Membership, Profile, Project
 from .galaxies import BATCH
+
+
+class ProductionMailSettingsTests(SimpleTestCase):
+    def test_synchronous_delivery_is_rejected(self):
+        config = Path(__file__).resolve().parents[1] / "config" / "settings.py"
+        environ = {"DJANGO_ENV": "production", "DJANGO_SECRET_KEY": "settings-test-only",
+                   "DJANGO_ALLOWED_HOSTS": "club.example.invalid", "CLUB_DB_ENGINE": "sqlite"}
+        with patch.dict(os.environ, environ, clear=True):
+            self.assertTrue(runpy.run_path(str(config))["QUEUE_EMAIL"])
+            os.environ["QUEUE_EMAIL"] = "0"
+            with self.assertRaisesMessage(ImproperlyConfigured, "QUEUE_EMAIL=1"):
+                runpy.run_path(str(config))
 
 
 @override_settings(QUEUE_EMAIL=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")

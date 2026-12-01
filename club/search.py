@@ -138,7 +138,8 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
     for person in page or ():
         jobs = list(person.jobs.all())
         months = total_months((month_index(job.start), month_index(job.end or today)) for job in jobs)
-        matches.append({"person": person, "months": months, "job": jobs[0] if jobs else None})
+        matches.append({"person": person, "months": months, "job": jobs[0] if jobs else None,
+                        "map_avatar": person.map_avatar_for(member)})
     return {
         "matches": matches, "page": page, "selected": selected, "skills": Skill.objects.order_by("category", "name"),
         "opportunity": opportunity, "opportunities": Profile.OPPORTUNITIES,

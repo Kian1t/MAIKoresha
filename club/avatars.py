@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 from PIL import Image, ImageOps
 
 from .models import Membership, UploadedAvatar
-from .thumbnails import cached_thumbnail, download, webp
+from .thumbnails import cached_thumbnail, digest, download, webp
 from .views import member_only
 
 
@@ -77,7 +77,7 @@ def uploaded_avatar(request, member, member_id):
     return HttpResponse(bytes(photo.image), content_type="image/jpeg")
 
 
-def thumbnail_bytes(owner):
+def thumbnail_bytes(owner, size=64):
     def load():
         if owner.avatar_source == "upload":
             data = UploadedAvatar.objects.filter(member=owner).values_list("image", flat=True).first()
@@ -86,9 +86,10 @@ def thumbnail_bytes(owner):
         else:
             data = download(owner.avatar_url, ["githubusercontent.com", "cdn-telegram.org", "telegram-cdn.org", "t.me", "telegram.org",
                                               "hhcdn.ru", "hh.ru"])
-        return webp(BytesIO(data), (64, 64))
+        return webp(BytesIO(data), (size, size))
 
-    return cached_thumbnail(owner.thumbnail_key, load)
+    key = owner.thumbnail_key if size == 64 else digest(f"avatar:{size}:{owner.thumbnail_key}")
+    return cached_thumbnail(key, load)
 
 
 def warm_avatar_thumbnail(member_id):
@@ -99,14 +100,14 @@ def warm_avatar_thumbnail(member_id):
 
 @member_only(image=True)
 @require_GET
-def avatar_thumbnail(request, member, member_id, version):
+def avatar_thumbnail(request, member, member_id, version, size=64):
     if member.pk == member_id:
         owner = member
     else:
         owner = get_object_or_404(Membership, pk=member_id, is_active=True, user__is_active=True, profile__isnull=False)
     if version != owner.thumbnail_key:
         raise Http404
-    data = thumbnail_bytes(owner)
+    data = thumbnail_bytes(owner, size)
     if not data:
         return HttpResponse(status=404)
     return HttpResponse(data, content_type="image/webp")

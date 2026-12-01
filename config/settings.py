@@ -35,7 +35,7 @@ if PRODUCTION and (not os.getenv("DJANGO_ALLOWED_HOSTS") or not ALLOWED_HOSTS or
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 INSTALLED_APPS = [
-    "django.contrib.admin", "django.contrib.messages",
+    "config.admin.ClubAdminConfig", "django.contrib.messages",
     "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.staticfiles", "club", "projects",
 ]
@@ -122,6 +122,8 @@ EMAIL_TIMEOUT = int(os.getenv("SMTP_TIMEOUT", "10"))
 if not 1 <= EMAIL_TIMEOUT <= 60 or (EMAIL_USE_SSL and EMAIL_USE_TLS):
     raise ImproperlyConfigured("Set SMTP_TIMEOUT to 1–60 seconds and choose at most one of TLS and SSL.")
 QUEUE_EMAIL = os.getenv("QUEUE_EMAIL", "1" if PRODUCTION else "0") == "1"
+if PRODUCTION and not QUEUE_EMAIL:
+    raise ImproperlyConfigured("Set QUEUE_EMAIL=1 and run the mail worker in production.")
 DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM", EMAIL_HOST_USER or "club@localhost")
 EMAIL_BACKEND = ("django.core.mail.backends.filebased.EmailBackend" if DEBUG and not EMAIL_HOST
                  else "django.core.mail.backends.smtp.EmailBackend")

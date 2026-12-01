@@ -62,6 +62,17 @@ class ClubFlowTests(TestCase):
         self.assertEqual(self.client.post(url, fields).status_code, 404)
         self.assertEqual(Contribution.objects.get(project=project).text, "Добавил экспорт.")
 
+    def test_profile_save_uses_the_signed_in_member(self):
+        other = Profile.objects.create(member=self.membership, name="Автор")
+        self.client.force_login(self.reader)
+        self.save_profile(name="Читатель", member=self.membership.pk, id=other.pk)
+        other.refresh_from_db()
+        self.assertEqual(other.name, "Автор")
+        self.assertFalse(other.skills.exists())
+        own = Profile.objects.get(member__user=self.reader)
+        self.assertEqual(own.name, "Читатель")
+        self.assertEqual(list(own.skills.all()), [self.skill])
+
     def test_group_code_is_the_source_for_profile_map_and_search(self):
         self.client.force_login(self.author)
         map_page = self.client.get(reverse("home"))

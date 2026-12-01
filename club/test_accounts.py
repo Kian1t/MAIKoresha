@@ -2,17 +2,22 @@ import base64
 import hashlib
 import io
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from smtplib import SMTPDataError
+from threading import Barrier
+from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.test import Client, TestCase, override_settings
+from django.db import connection, connections
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .email_codes import code_digest
+from .email_codes import CodeError, code_digest, deliver_next, fingerprint, issue
 from .models import EmailCode, LinkedAccount, Membership, PilotInvitation, Profile, Project, Skill, VerifiedEmail
 
 
@@ -143,6 +148,16 @@ class AccountTests(TestCase):
         other.post(reverse("login_code"), {"code": code})
         self.assertNotIn("_auth_user_id", other.session)
 
+    def test_resend_invalidates_the_previous_challenge(self):
+        self.start(self.mai)
+        first = EmailCode.objects.get()
+        EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
+        self.assertRedirects(self.client.post(reverse("login_code"), {"resend": "1"}), reverse("login_code"))
+        first.refresh_from_db()
+        self.assertEqual(first.digest, "")
+        self.assertNotEqual(self.client.session["login_code"], str(first.pk))
+        self.assertRedirects(self.finish(latest_code()), reverse("home"))
+
     def test_mai_registration_without_invitation_requires_correct_code(self):
         self.assertNotContains(self.client.get(reverse("login")), "из приглашения")
         self.assertFalse(PilotInvitation.objects.exists())
@@ -200,6 +215,65 @@ class AccountTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertFalse(member.emails.filter(kind="personal").exists())
 
+    def test_smtp_failure_and_unknown_personal_email_show_same_login_step(self):
+        member = self.enroll()
+        address = "known@example.org"
+        VerifiedEmail.objects.create(member=member, kind="personal", address=address)
+        self.client.logout()
+        with patch("club.email_codes.send_mail", side_effect=SMTPDataError(554, b"private test response")):
+            with self.assertLogs("club.email_codes", level="WARNING") as logs:
+                self.assertRedirects(self.start(address), reverse("login_code"))
+            self.assertRedirects(self.start("unknown@example.org"), reverse("login_code"))
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].getMessage(), "Synchronous code delivery failed (SMTPDataError)")
+        self.assertFalse(EmailCode.objects.filter(address=address).exclude(digest="").exists())
+
+    @override_settings(QUEUE_EMAIL=True)
+    def test_mail_worker_logs_only_the_attempt_and_error_type(self):
+        self.start(self.mai)
+        with patch("club.email_codes.send_mail", side_effect=SMTPDataError(554, b"private test response")):
+            with self.assertLogs("club.email_codes", level="ERROR") as logs:
+                self.assertTrue(deliver_next())
+        self.assertEqual([record.getMessage() for record in logs.records],
+                         ["Code delivery failed after attempt 1 (SMTPDataError)"])
+
+    def test_rate_limit_uses_address_across_sources(self):
+        EmailCode.objects.bulk_create([
+            EmailCode(address=self.mai, purpose="login", source=f"source-{index}") for index in range(8)
+        ])
+        EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
+        self.assertContains(self.start(self.mai.upper()), "Слишком много запросов")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_request_source_follows_proxy_setting(self):
+        headers = {"REMOTE_ADDR": "192.0.2.1", "HTTP_X_REAL_IP": "2001:0db8::1",
+                   "HTTP_X_FORWARDED_FOR": "198.51.100.1"}
+        cases = [(False, headers, "192.0.2.1"), (True, headers, "2001:db8::1"),
+                 (True, {**headers, "HTTP_X_REAL_IP": "invalid"}, "192.0.2.1")]
+        for index, (trust, meta, expected) in enumerate(cases):
+            with self.subTest(trust=trust, expected=expected), self.settings(TRUST_PROXY=trust):
+                address = f"source{index}@example.org"
+                self.client.post(reverse("login"), {"email": address}, **meta)
+                self.assertEqual(EmailCode.objects.get(address=address).source, fingerprint("club.mail.source", expected))
+
+    def test_suspended_staff_loses_admin_access_and_cannot_sign_in_again(self):
+        staff = get_user_model().objects.create_superuser("staff", password="testing-admin-access")
+        member = Membership.objects.create(user=staff, is_active=True)
+        self.client.force_login(staff)
+        listing = reverse("admin:club_verifiedemail_changelist")
+        self.assertEqual(self.client.get(listing).status_code, 200)
+        member.is_active = False
+        member.save(update_fields=["is_active"])
+        self.assertRedirects(self.client.get(listing), reverse("admin:login") + "?next=" + listing)
+        change = reverse("admin:club_membership_change", args=[member.pk])
+        self.assertRedirects(self.client.post(change, {"is_active": "on"}), reverse("admin:login") + "?next=" + change)
+        member.refresh_from_db()
+        self.assertFalse(member.is_active)
+        self.client.logout()
+        response = self.client.post(reverse("admin:login"), {"username": staff.username, "password": "testing-admin-access"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_admin_can_issue_invites_and_suspend_members(self):
         member = self.enroll()
         self.assertRedirects(self.client.get(reverse("admin:index")), "/admin/login/?next=/admin/", fetch_redirect_response=False)
@@ -211,6 +285,49 @@ class AccountTests(TestCase):
         self.client.post(reverse("admin:club_membership_change", args=[member.pk]), {"_save": "1"})
         member.refresh_from_db()
         self.assertFalse(member.is_active)
+
+
+@skipUnless(connection.vendor == "postgresql", "Requires independent PostgreSQL transactions")
+@override_settings(QUEUE_EMAIL=True)
+class ConcurrentCodeTests(SimpleTestCase):
+    databases = {"default"}
+
+    def request_together(self, requests):
+        ready = Barrier(2)
+
+        def reserve(args):
+            address, source = args
+            try:
+                ready.wait(timeout=10)
+                issue(address, "login", source)
+                return True
+            except CodeError:
+                return False
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(reserve, requests))
+        self.assertCountEqual(results, [True, False])
+
+    def test_last_source_slot_is_shared_by_simultaneous_requests(self):
+        source = "192.0.2.8"
+        source_digest = fingerprint("club.mail.source", source)
+        codes = EmailCode.objects.filter(source=source_digest)
+        self.addCleanup(codes.delete)
+        EmailCode.objects.bulk_create([
+            EmailCode(address=f"old{index}@example.org", purpose="login", source=source_digest)
+            for index in range(59)
+        ])
+        self.request_together([("first@mai.education", source), ("second@mai.education", source)])
+        self.assertEqual(codes.count(), 60)
+
+    def test_same_address_gets_one_code_across_simultaneous_sources(self):
+        address = "concurrent-code@mai.education"
+        codes = EmailCode.objects.filter(address=address)
+        self.addCleanup(codes.delete)
+        self.request_together([(address, "192.0.2.8"), (address, "192.0.2.9")])
+        self.assertEqual(codes.count(), 1)
 
 
 @override_settings(GITHUB_CLIENT_ID="test-id", GITHUB_CLIENT_SECRET="test-secret")

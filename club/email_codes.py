@@ -82,9 +82,9 @@ def issue(address, purpose, source, member=None):
         try:
             send_code(challenge)
         except OSError as exc:
+            # Keep the same next step as an ineligible address when SMTP is unavailable.
             logger.warning("Synchronous code delivery failed (%s)", type(exc).__name__)
             EmailCode.objects.filter(pk=challenge.pk).update(digest="")
-            raise CodeError("Письмо не удалось отправить. Попробуйте ещё раз позже.") from exc
     return str(challenge.pk)
 
 

@@ -19,15 +19,18 @@ x-app: &app
     PGUSER: maikoresha_main
     PGDATABASE: maikoresha_main
     DJANGO_DB_PATH: /data/db.sqlite3
-  volumes:
-    - data:/data:ro
-    - backups:/backups
 
 services:
   db:
     image: postgres:18-trixie
     env_file: ${APP_ENV_FILE:-.env}
     environment:
+      # Only the application containers use these credentials from the instance file.
+      DJANGO_SECRET_KEY: ""
+      SMTP_PASSWORD: ""
+      GITHUB_CLIENT_SECRET: ""
+      HH_CLIENT_SECRET: ""
+      TELEGRAM_CLIENT_SECRET: ""
       CLUB_DEMO: "0"
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
@@ -44,6 +47,9 @@ services:
     restart: unless-stopped
   release:
     <<: *app
+    volumes:
+      - data:/data:ro
+      - backups:/backups
     depends_on:
       db:
         condition: service_healthy

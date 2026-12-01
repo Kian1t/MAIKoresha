@@ -5,7 +5,7 @@
   <summary>Каталог <span class="result-count">{{ page.paginator.count }}</span></summary>
   <ul>{% for result in matches %}{% with person=result.person %}
     <li data-person="{{ person.pk }}"><a class="catalog-person" href="{% url 'person' person.pk %}">
-      <span class="catalog-avatar" aria-hidden="true">{% include "avatar_contents.html" with profile=person photo=person.member.thumbnail_url %}</span>
+      <span class="catalog-avatar" aria-hidden="true">{% include "avatar_contents.html" with profile=person photo=result.map_avatar %}</span>
       <span class="catalog-name"><strong>{{ person.name }}</strong><small>{% firstof person.study_group person.desired_role "Группа пока не указана" %}</small>{% if result.job %}<small>{{ result.job.role }} · {{ result.months }} мес.</small>{% endif %}{% if person.in_project %}<span class="team-badge">В команде проекта</span>{% endif %}</span>
       <span class="catalog-arrow" aria-hidden="true">›</span>
     </a></li>

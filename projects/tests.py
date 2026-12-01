@@ -124,6 +124,21 @@ class ProjectsTests(TestCase):
         self.assertRedirects(self.client.get(url), detail)
         self.assertNotContains(self.client.get(detail), url)
 
+    def test_editing_a_project_only_changes_its_own_openings(self):
+        mine = Project.objects.create(owner=self.owner, title="Наш проект")
+        other = Project.objects.create(owner=self.peer, title="Проект коллеги")
+        first = TeamOpening.objects.create(project=mine, role="Дизайнер")
+        second = TeamOpening.objects.create(project=other, role="Аналитик")
+        fields = {"title": mine.title, "description": "Команда", "contribution": "Планирование",
+                  "openings-TOTAL_FORMS": "1", "openings-INITIAL_FORMS": "1",
+                  "openings-0-role": "Редактор", "openings-0-closed": "on"}
+        self.client.post(reverse("projects:edit", args=[mine.pk]), {**fields, "openings-0-id": second.pk})
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.role, first.closed), ("Дизайнер", False))
+        self.assertEqual((second.project_id, second.role, second.closed), (other.pk, "Аналитик", False))
+        self.assertEqual(TeamOpening.objects.count(), 2)
+
     def test_contact_respects_author_visibility_and_uses_verified_account(self):
         project = Project.objects.create(owner=self.owner, title="Сайт & карта #1")
         opening = TeamOpening.objects.create(project=project, role="R&D / C++")

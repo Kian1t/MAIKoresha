@@ -6,6 +6,7 @@ urlpatterns = [
     path("me/avatar/", avatars.set_avatar, name="set_avatar"),
     path("avatars/<int:member_id>/", avatars.uploaded_avatar, name="uploaded_avatar"),
     path("avatars/<int:member_id>/<slug:version>.webp", avatars.avatar_thumbnail, name="avatar_thumbnail"),
+    path("avatars/<int:member_id>/profile/<slug:version>.webp", avatars.avatar_thumbnail, {"size": 512}, name="profile_photo"),
     path("find/", views.directory, {"open_search": True}, name="find_people"),
     path("find/map-results/", recruiting.map_results, name="map_results"),
     path("find/suggest/", recruiting.suggest_skill, name="suggest_skill"),

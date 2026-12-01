@@ -63,6 +63,12 @@ class Membership(models.Model):
     def thumbnail_url(self):
         return reverse("avatar_thumbnail", args=[self.pk, self.thumbnail_key]) if self.thumbnail_key else ""
 
+    @property
+    def profile_photo_url(self):
+        if self.avatar_source == "upload":
+            return self.avatar_url
+        return reverse("profile_photo", args=[self.pk, self.thumbnail_key]) if self.thumbnail_key else ""
+
     class ProjectAlerts(models.TextChoices):
         ALL = "all", "Весь набор в команды"
         MATCH = "match", "Только по навыкам моего профиля"
@@ -220,6 +226,11 @@ class Profile(models.Model):
     @property
     def initials(self):
         return "".join(word[0].upper() for word in self.name.split()[:2])
+
+    def map_avatar_for(self, viewer):
+        if self.map_photo or (viewer is not None and self.member_id == viewer.pk):
+            return self.member.thumbnail_url
+        return ""
 
 
 class Project(models.Model):

@@ -30,27 +30,37 @@ class AvatarTests(TestCase):
         self.owner.refresh_from_db()
 
     def test_auto_manual_and_missing_photos(self):
+        def assert_chosen(account):
+            owner = Membership.objects.get(pk=self.owner.pk)
+            self.assertEqual(owner.avatar_url, account.photo if account else "")
+            page = self.client.get(self.public)
+            if account:
+                self.assertContains(page, f'class="member-photo" src="{owner.profile_photo_url}"')
+                self.assertNotContains(page, account.photo)
+            else:
+                self.assertNotContains(page, 'class="member-photo"')
+
         hh = self.link("hh", public=False)
-        self.assertNotContains(self.client.get(self.public), hh.photo)
+        assert_chosen(None)
         git = self.link("github")
         tg = self.link("telegram")
-        self.assertContains(self.client.get(self.public), git.photo)
+        assert_chosen(git)
         thumb = Membership.objects.get(pk=self.owner.pk).thumbnail_url
         for route in [reverse("home"), reverse("directory")]:
             self.assertContains(self.client.get(route), thumb)
         self.choose("hh")
-        self.assertContains(self.client.get(self.public), hh.photo)
+        assert_chosen(hh)
         self.choose("telegram")
-        self.assertContains(self.client.get(self.public), tg.photo)
+        assert_chosen(tg)
         tg.details["photo"] = "https://example.org/new.jpg"
         tg.save()
-        self.assertContains(self.client.get(self.public), tg.photo)
+        assert_chosen(tg)
         self.client.post(reverse("telegram_disconnect"))
-        self.assertNotContains(self.client.get(self.public), git.photo)
+        assert_chosen(None)
         self.choose("telegram")
         self.assertEqual(self.owner.avatar_source, "initials")
         self.choose("auto")
-        self.assertContains(self.client.get(self.public), git.photo)
+        assert_chosen(git)
 
     def test_custom_upload_and_visibility_after_switch(self):
         buffer = BytesIO()
@@ -81,6 +91,32 @@ class AvatarTests(TestCase):
         self.assertContains(self.client.get(self.public), self.uploaded)
 
     @patch("club.avatars.download")
+    def test_profile_photo_hides_external_source_and_rechecks_access_to_cached_image(self, download):
+        image = BytesIO()
+        Image.new("RGB", (640, 512), "blue").save(image, "JPEG")
+        download.return_value = image.getvalue()
+        account = self.link("telegram")
+        self.client.force_login(self.viewer.user)
+        page = self.client.get(self.public)
+        photo = Membership.objects.get(pk=self.owner.pk).profile_photo_url
+        self.assertContains(page, f'class="member-photo" src="{photo}"')
+        self.assertNotContains(page, account.url)
+        self.assertNotContains(page, account.photo)
+        response = self.client.get(photo)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/webp")
+        self.assertIn("private", response["Cache-Control"])
+        self.assertEqual(Image.open(BytesIO(response.content)).size, (512, 512))
+        conditional = {"HTTP_IF_NONE_MATCH": response["ETag"]}
+        self.assertEqual(self.client.get(photo, **conditional).status_code, 304)
+        download.assert_called_once()
+        self.viewer.is_active = False
+        self.viewer.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(photo, **conditional).status_code, 403)
+        self.client.logout()
+        self.assertRedirects(self.client.get(photo, **conditional), reverse("login") + "?next=" + photo)
+
+    @patch("club.avatars.download")
     def test_remote_thumbnail_is_shared_by_header_and_map_and_generated_once(self, download):
         image = BytesIO()
         Image.new("RGB", (200, 150), "orange").save(image, "PNG")
@@ -92,10 +128,17 @@ class AvatarTests(TestCase):
         self.assertContains(page, f'class="account-photo" src="{thumb}"')
         self.client.force_login(self.viewer.user)
         self.assertEqual(self.client.get(reverse("star_page"), {"region": region(self.profile)}).json()["people"][0]["avatar"], "")
+        query = {"q": self.profile.name}
+        for route in ("map_results", "home"):
+            result = self.client.get(reverse(route), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+            self.assertContains(result, self.profile.name)
+            self.assertNotContains(result, thumb)
+        self.assertContains(self.client.get(reverse("directory"), query), thumb)
         self.profile.map_photo = True
         self.profile.save(update_fields=["map_photo"])
         page = self.client.get(reverse("star_page"), {"region": region(self.profile)}).json()
         self.assertEqual(page["people"][0]["avatar"], thumb)
+        self.assertContains(self.client.get(reverse("map_results"), query), thumb)
         download.assert_not_called()
         self.assertEqual(self.client.get(thumb).status_code, 200)
         self.client.force_login(self.viewer.user)
