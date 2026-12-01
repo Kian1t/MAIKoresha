@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Membership, Profile, Skill, SkillSuggestion, WorkExperience
+from .models import Contribution, Membership, Profile, Project, Skill, SkillSuggestion, WorkExperience
 
 
 class RecruitingTests(TestCase):
@@ -60,7 +60,8 @@ class RecruitingTests(TestCase):
         partial = self.client.get(reverse("directory"), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
         self.assertContains(partial, 'class="map-catalog"')
         self.assertContains(partial, 'class="cards people-grid"')
-        self.assertContains(partial, self.profile.name, count=2)
+        self.assertContains(partial, self.profile.name, count=1)
+        self.assertNotContains(partial, '<summary>Каталог')
         self.assertNotContains(partial, 'id="club-search"')
         self.assertNotContains(partial, "Борис")
         self.assertIn("X-Requested-With", partial.headers["Vary"])
@@ -94,6 +95,36 @@ class RecruitingTests(TestCase):
         self.client.force_login(self.owner)
         self.client.post(url, {"action": "delete"})
         self.assertFalse(WorkExperience.objects.exists())
+
+    def test_project_and_availability_filters_combine_with_skills_on_both_views(self):
+        from projects.models import TeamOpening
+        other = Profile.objects.get(member__user=self.reader)
+        project = Project.objects.create(owner=self.profile, title="Команда")
+        Contribution.objects.create(project=project, profile=self.profile)
+        Contribution.objects.create(project=project, profile=other)
+        opening = TeamOpening.objects.create(project=project, role="Фронтенд")
+        other.opportunity = "project"
+        other.save()
+        for query, expected in [
+            ({"lens": "projects", "project": project.pk}, [self.profile, other]),
+            ({"lens": "projects", "project": project.pk, "skill": ["python", "sql"]}, [self.profile]),
+            ({"availability": "recruiting"}, [self.profile]),
+            ({"availability": "seeking"}, [other]),
+            ({"availability": "either"}, [self.profile, other]),
+            ({"lens": "projects", "project": project.pk, "availability": "recruiting", "skill": "python"}, [self.profile]),
+            ({"availability": "seeking", "skill": "python"}, []),
+            ({"lens": "projects", "project": "invalid"}, []),
+        ]:
+            for route in ["home", "directory", "map_results"]:
+                result = self.client.get(reverse(route), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+                self.assertEqual([row["person"] for row in result.context["matches"]], expected)
+        opening.closed = True
+        opening.save()
+        self.assertEqual(self.client.get(reverse("directory"), {"availability": "recruiting"}).context["matches"], [])
+        self.member.is_active = False
+        self.member.save()
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(reverse("directory"), {"lens": "projects", "project": project.pk}).context["matches"], [])
 
     def test_proposal_moderation_and_duplicate_handling(self):
         path = reverse("suggest_skill")

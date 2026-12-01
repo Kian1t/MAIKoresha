@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
 {% block head %}
-<link rel="stylesheet" href="{% static 'people.css' %}?v=territories">
+<link rel="stylesheet" href="{% static 'people.css' %}?v=all-shortest-paths-2">
+<script defer src="{% static 'people-controls.js' %}?v=1"></script>
 {% block people_assets %}{% endblock %}
-<script defer src="{% static 'people-search.js' %}?v=infinite"></script>
+<script defer src="{% static 'people-search.js' %}?v=collapsed-catalog"></script>
 {% endblock %}
 {% block content %}
 <div class="people-layout">

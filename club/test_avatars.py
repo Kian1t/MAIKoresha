@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
+from .galaxies import region
 from .models import Membership, Profile, UploadedAvatar
 
 
@@ -85,14 +86,37 @@ class AvatarTests(TestCase):
         Image.new("RGB", (200, 150), "orange").save(image, "PNG")
         download.return_value = image.getvalue()
         self.link("github")
-        self.assertEqual(self.client.get(reverse("home")).context["sky"]["people"][0]["avatar"], "")
-        self.profile.map_photo = True
-        self.profile.save(update_fields=["map_photo"])
         page = self.client.get(reverse("home"))
         thumb = page.context["sky"]["people"][0]["avatar"]
+        self.assertTrue(thumb)
         self.assertContains(page, f'class="account-photo" src="{thumb}"')
+        self.client.force_login(self.viewer.user)
+        self.assertEqual(self.client.get(reverse("star_page"), {"region": region(self.profile)}).json()["people"][0]["avatar"], "")
+        self.profile.map_photo = True
+        self.profile.save(update_fields=["map_photo"])
+        page = self.client.get(reverse("star_page"), {"region": region(self.profile)}).json()
+        self.assertEqual(page["people"][0]["avatar"], thumb)
         download.assert_not_called()
         self.assertEqual(self.client.get(thumb).status_code, 200)
         self.client.force_login(self.viewer.user)
         self.assertEqual(self.client.get(thumb).status_code, 200)
         download.assert_called_once()
+
+    def test_replacing_upload_updates_own_map_thumbnail_without_public_map_opt_in(self):
+        thumbnails = []
+        images = []
+        for color in ["red", "blue"]:
+            buffer = BytesIO()
+            Image.new("RGB", (80, 80), color).save(buffer, "PNG")
+            self.choose("upload", photo=SimpleUploadedFile("photo.png", buffer.getvalue(), "image/png"))
+            page = self.client.get(reverse("home"))
+            thumb = page.context["sky"]["people"][0]["avatar"]
+            self.assertContains(page, f'class="account-photo" src="{thumb}"')
+            response = self.client.get(thumb)
+            self.assertEqual(response.status_code, 200)
+            thumbnails.append(thumb)
+            images.append(response.content)
+        self.assertNotEqual(*thumbnails)
+        self.assertNotEqual(*images)
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.map_photo)

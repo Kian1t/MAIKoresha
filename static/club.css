@@ -165,6 +165,7 @@ h3 { font-size: 1.7rem; letter-spacing: -.025em; }
 .button.outline { color: var(--accent); background: transparent; border-color: #454549; background: #202023; }
 .button.outline:hover { background: #323235; }
 .text-link { color: var(--accent); text-decoration: underline; text-underline-offset: .2rem; }
+button.text-link { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit; text-align: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .work { margin-bottom: .8rem; }
 .work p { margin-top: .45rem; max-width: 76ch; }
 .credit { margin-top: 1.2rem; border-left: 2px solid #73737b; padding-left: 1rem; }

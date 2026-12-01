@@ -7,30 +7,27 @@
   const regions = new Map(), stars = new Map(), matches = new Set();
   const galaxies = new Map(sky.galaxies.map(g => [g.id, g]));
   const jump = document.getElementById("galaxy-jump");
-  const picker = document.getElementById("project-jump");
   const modePicker = document.getElementById("map-mode");
   const modeBadge = document.getElementById("active-mode-label");
-  const searchPanel = document.getElementById("map-search");
   const matchCount = document.getElementById("match-count");
   const notice = document.getElementById("region-status");
   const selfPointer = document.getElementById("self-pointer");
   const card = createStarCard(stage, chooseProject, () => {
     choiceVersion++;
     document.getElementById("connection-mode").value = "from";
-    setOverlay("connections");
+    clubBrowse.setLens("connections");
     document.getElementById("connection-title").focus({preventScroll: true});
   });
   const camera = {x: 0, y: 0, k: 1};
   const bounds = {w: Math.max(...sky.galaxies.map(g => g.x + g.w)), h: Math.max(...sky.galaxies.map(g => g.y + g.h))};
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
   let w, h, fit, self, frame, selectedProject = "", team = new Set(), filtered = false;
-  let index, indexRequest, gestureEnded = 0, animation;
-  let overlay = "overview", filterText = "", filterStatus = "";
+  let index, gestureEnded = 0, animation;
+  let overlay = "overview", filterText = "", filterStatus = "", availability = "";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const openings = new Map();
   const mast = document.querySelector(".mast");
   let headerHeight = mast.getBoundingClientRect().height;
-  const locationProject = new URL(location.href).searchParams.get("project");
   const network = createMapConnections(stage, stars, receive, invalidate, fitPath);
 
   function button(className, text) {
@@ -145,7 +142,16 @@
   function receive(people) {
     for (const p of people) {
       const c = regions.get(p.region);
-      if (!c || stars.has(p.id)) continue;
+      if (!c) continue;
+      if (stars.has(p.id)) {
+        const item = stars.get(p.id);
+        if (item.person.avatar !== p.avatar) {
+          item.photoRequested = false;
+          item.el.querySelector(".star-portrait")?.remove();
+        }
+        item.person = p;
+        continue;
+      }
       const el = button("map-star " + (p.self ? "self" : p.region === sky.nearest ? "peer" : "other"), "");
       el.dataset.person = p.id;
       el.setAttribute("aria-label", [p.self ? "Вы · " + p.name : p.name, c.full].join(" · "));
@@ -170,11 +176,14 @@
         if (event.detail && performance.now() <= gestureEnded + 220) return;
         if (overlay === "connections") network.select(item.person);
         else card.open(item, true);
+        invalidate();
       };
       el.onpointerenter = event => {
         if (overlay !== "connections" && event.pointerType === "mouse" && !event.buttons) card.open(item, false);
+        invalidate();
       };
-      el.onpointerleave = card.leave;
+      el.onpointerleave = () => { card.leave(); invalidate(); };
+      el.onfocus = el.onblur = invalidate;
       el.hidden = true;
       layer.append(el);
     }
@@ -186,7 +195,12 @@
     item.photoRequested = true;
     const img = new Image(32, 32);
     img.alt = ""; img.className = "star-portrait"; img.decoding = "async"; img.fetchPriority = "low";
-    img.onload = () => { img.classList.add("ready"); item.el.append(img); };
+    const url = item.person.avatar;
+    img.onload = () => {
+      if (item.person.avatar !== url) return;
+      img.classList.add("ready");
+      item.el.append(img);
+    };
     img.src = item.person.avatar;
   }
   function groupLabel(c, cx, cy, radius, detail, labels, hudTop) {
@@ -235,6 +249,28 @@
     position(selfPointer, x, y, true);
   }
 
+  function placeNames(labels, hudTop) {
+    const zoomed = camera.k >= (w >= 1000 ? 1.2 : w >= 650 ? 1.5 : 2);
+    const occupied = labels.map(label => ({left: label.x - label.width / 2, right: label.x + label.width / 2,
+      top: label.y - 14, bottom: label.y + 14}));
+    const visible = [...stars.values()].filter(item => !item.el.hidden);
+    const priority = item => Number(item === self) * 4 +
+      Number(item.el.matches(":focus-visible,[aria-expanded=true]")) * 2 + Number(item.el.classList.contains("highlight"));
+    visible.sort((a, b) => priority(b) - priority(a) || a.person.id - b.person.id);
+    for (const item of visible) {
+      const focused = item.el.matches(":hover,:focus-visible,[aria-expanded=true]");
+      const width = Math.min(190, item.person.name.length * 7 + 8);
+      const left = item.el.classList.contains("label-left") ? item.sx - width + 16 : item.sx - width / 2;
+      const box = {left, right: left + width, top: item.sy + 20, bottom: item.sy + 40};
+      const clear = box.left >= 8 && box.right <= w - 8 && box.top > hudTop && box.bottom < h - 68 &&
+        !occupied.some(other => box.left < other.right + 6 && box.right > other.left - 6 &&
+          box.top < other.bottom + 5 && box.bottom > other.top - 5);
+      const show = item === self || focused || zoomed && clear;
+      item.el.classList.toggle("name-visible", show);
+      if (show) occupied.push(box);
+    }
+  }
+
   function draw() {
     pen.clearRect(0, 0, w, h);
     drawSkyBackground(pen, camera, w, h);
@@ -243,9 +279,9 @@
     stage.classList.toggle("dense-overview", !detail);
     stage.classList.toggle("show-portraits", portraits);
     stage.dataset.mode = overlay;
-    stage.classList.toggle("overlay-active", (overlay === "skills" && filtered) ||
-      (overlay === "projects" && Boolean(selectedProject)) || overlay === "opportunities" || overlay === "connections");
-    const hudTop = headerHeight + (overlay === "overview" ? 0 : 54);
+    stage.classList.toggle("overlay-active", filtered || overlay === "connections");
+    stage.dataset.availability = availability;
+    const hudTop = headerHeight + (overlay === "overview" && !filtered ? 0 : 54);
     const labels = [];
     for (const g of galaxies.values()) {
       const [x, y] = screen(g.x, g.y), width = g.w * camera.k, height = g.h * camera.k;
@@ -283,14 +319,13 @@
         item.el.classList.toggle("label-right", item.sx < 20);
       }
       if (!visible) continue;
-      item.el.classList.toggle("highlight", (showTeam && team.has(id)) ||
-        (overlay === "connections" && network.highlighted.has(id)) ||
-        (overlay === "skills" && matches.has(id)) || (overlay === "opportunities" && item.person.available));
+      item.el.classList.toggle("highlight", overlay === "connections" ? network.highlighted.has(id) : filtered && matches.has(id));
       item.el.classList.toggle("label-left", item.sx > w - (item === self ? 20 : 140));
       item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
-        item.c.full, overlay === "opportunities" && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
+        item.c.full, availability && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
+    placeNames(labels, hudTop);
     if (overlay === "connections") network.draw(pen, w, hudTop);
     const project = index?.find(p => String(p.id) === selectedProject);
     const cluster = project && regions.get(project.region);
@@ -300,14 +335,15 @@
       pen.beginPath();
       for (const id of team) {
         const member = stars.get(id);
-        if (member) { pen.moveTo(x, y); pen.lineTo(member.sx, member.sy); }
+        if (member && (!filtered || matches.has(id))) { pen.moveTo(x, y); pen.lineTo(member.sx, member.sy); }
       }
       pen.strokeStyle = "rgba(255,215,145,.7)"; pen.stroke();
       position(projectNode, x, y, within(x, y, 80));
     } else projectNode.hidden = true;
     for (const item of openings.values()) {
       const [x, y] = screen(item.x, item.y);
-      position(item.el, x, y + item.offset, overlay === "opportunities" && within(x, y + item.offset, 70));
+      const relevant = overlay === "connections" ? network.highlighted.has(item.owner) : matches.has(item.owner);
+      position(item.el, x, y + item.offset, ["recruiting", "either"].includes(availability) && relevant && within(x, y + item.offset, 70));
     }
     prioritizeView();
     document.getElementById("scale").textContent = Math.round(camera.k * 100) + "%";
@@ -442,7 +478,6 @@
   cameraButton("zoom-out", () => { zoomTo(camera.k/1.35,w/2,h/2); prioritizeView(); });
   cameraButton("overview", overview);
   const returnToSelf = () => home();
-  cameraButton("center", returnToSelf);
   cameraButton("self-pointer", returnToSelf);
   jump.onchange = () => {
     if (jump.value) focusGalaxy(galaxies.get(jump.value));
@@ -454,52 +489,42 @@
     const changeControls = (overlay === "connections") !== (value === "connections");
     overlay = value;
     stage.dataset.mode = value;
-    for (const button of modePicker.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === value));
-    searchPanel.dataset.mode = value;
-    document.getElementById("project-control").hidden = value !== "projects";
-    document.getElementById("skill-status").hidden = value !== "skills";
-    document.getElementById("opportunity-hint").hidden = value !== "opportunities";
-    document.getElementById("connections-hint").hidden = value !== "connections";
-    document.getElementById("retry-index").hidden = true;
     card.close();
     if (changeControls) for (const {el} of stars.values()) starControls(el);
     network.toggle(value === "connections", self);
     loader.project(value === "projects" ? selectedProject : null);
-    if (value === "projects" || value === "opportunities") loadIndex();
-    const url = new URL(location.href);
-    if (value === "projects" && selectedProject) url.searchParams.set("project", selectedProject);
-    else url.searchParams.delete("project");
-    history.replaceState(null, "", url);
     updateModeBadge();
     invalidate();
   }
-  modePicker.addEventListener("click", event => {
-    const button = event.target.closest("[data-mode]");
-    if (!button) return;
+  function syncBrowse() {
     choiceVersion++;
-    setOverlay(button.dataset.mode);
-  });
+    const params = clubBrowse.params();
+    selectedProject = params.get("project") || "";
+    availability = params.get("availability") || "";
+    filtered = params.size > 0;
+    setOverlay(params.get("lens") || "overview");
+    updateProjectNode();
+    if (overlay === "projects" || ["recruiting", "either"].includes(availability)) {
+      clubBrowse.loadProjects().then(receiveProjects);
+    }
+  }
+  document.addEventListener("browse:change", syncBrowse);
   function updateModeBadge() {
     const selected = modePicker.querySelector('[data-mode="' + overlay + '"]');
     let text = selected.textContent;
     if (overlay === "projects" && selectedProject) text += " · " + (index?.find(p => String(p.id) === selectedProject)?.title || "");
-    if (overlay === "skills" && filtered) text += " · " + [filterText, filterStatus].filter(Boolean).join(" · ");
+    if (filtered) text += " · " + [filterText, filterStatus].filter(Boolean).join(" · ");
     modeBadge.textContent = text;
-    modeBadge.parentElement.hidden = overlay === "overview";
-    document.getElementById("club-search").dataset.filtered = String(overlay !== "overview");
+    modeBadge.parentElement.hidden = overlay === "overview" && !filtered;
+    document.getElementById("club-search").dataset.filtered = String(overlay !== "overview" || filtered);
   }
   document.getElementById("reset-map-mode").onclick = () => {
     choiceVersion++;
-    selectedProject = "";
-    picker.value = "";
-    setOverlay("overview");
-    document.dispatchEvent(new CustomEvent("map:reset-filters"));
+    clubBrowse.reset();
   };
   function renderOptions() {
-    picker.replaceChildren(new Option(index?.length ? "Выберите проект" : "Проектов пока нет", ""));
     const offsets = new Map();
     for (const p of index || []) {
-      picker.add(new Option(p.title, String(p.id)));
       const c = regions.get(p.region);
       if (!p.recruiting || !c || openings.has(p.id)) continue;
       const el = document.createElement("a");
@@ -509,41 +534,40 @@
       el.href = stage.dataset.projectLink.replace(/0\/$/, p.id + "/");
       const offset = offsets.get(p.owner_id) || 0;
       offsets.set(p.owner_id, offset + 26);
-      openings.set(p.id, {...starPosition(p.owner_id, c), el, offset: -40 - offset});
+      openings.set(p.id, {...starPosition(p.owner_id, c), owner: p.owner_id, el, offset: -40 - offset});
       el.hidden = true;
       layer.append(el);
     }
-    picker.value = selectedProject;
   }
-  async function loadIndex() {
-    if (index) return index;
-    if (!indexRequest) indexRequest = fetch(stage.dataset.projects).then(async response => {
-      if (!response.ok || response.redirected) throw Error();
-      index = (await response.json()).projects;
-      renderOptions(); invalidate(); return index;
-    }).catch(() => {
-      document.getElementById("retry-index").hidden = !["projects", "opportunities"].includes(overlay);
-      return null;
-    }).finally(() => { indexRequest = null; });
-    return indexRequest;
+  function updateProjectNode() {
+    const project = index?.find(p => String(p.id) === selectedProject);
+    if (project) {
+      projectNode.textContent = project.title;
+      projectNode.href = stage.dataset.projectLink.replace(/0\/$/, project.id + "/");
+    }
   }
+  function receiveProjects(projects) {
+    if (!projects || index === projects) return;
+    index = projects;
+    renderOptions();
+    updateProjectNode();
+    updateModeBadge();
+    invalidate();
+  }
+  document.addEventListener("browse:projects", event => receiveProjects(event.detail));
   let choiceVersion = 0;
   async function chooseProject(id) {
     const version = ++choiceVersion;
     if (id) {
-      const list = await loadIndex();
+      const list = await clubBrowse.loadProjects();
       if (!list || choiceVersion !== version) return;
       const project = list.find(p => String(p.id) === id);
       if (!project) { notice.textContent = "Проект недоступен."; return; }
       projectNode.textContent = project.title;
       projectNode.href = stage.dataset.projectLink.replace(/0\/$/, id + "/");
     }
-    selectedProject = id;
-    picker.value = id;
-    setOverlay(id ? "projects" : "overview");
+    clubBrowse.setLens(id ? "projects" : "overview", id);
   }
-  picker.onchange = () => chooseProject(picker.value);
-  document.getElementById("retry-index").onclick = event => { event.target.hidden = true; loadIndex(); };
   function filterSummary(data, status) {
     filterText = data.label;
     filterStatus = status;
@@ -554,7 +578,7 @@
     const data = event.detail;
     matches.clear(); filtered = data.filtered;
     filterSummary(data, data.filtered ? "Поиск…" : "");
-    setOverlay(data.filtered ? "skills" : "overview");
+    invalidate();
   });
   document.addEventListener("map:filter-error", () => { filterStatus = "Ошибка загрузки"; matchCount.textContent = "Загрузка прервалась. Повторите поиск."; updateModeBadge(); });
   document.addEventListener("map:matches", event => {
@@ -565,10 +589,9 @@
     for (const p of data.people) matches.add(p.id);
     receive(data.people);
   });
-  setOverlay("overview");
   receive(sky.people); resize();
+  syncBrowse();
   if (self && sky.nearest) home(false);
-  if (locationProject) chooseProject(locationProject);
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(stage);
   resizeObserver.observe(mast);

@@ -62,7 +62,7 @@ class ProfileForm(forms.ModelForm):
                   "desired_role", "opportunity", "skills", "github_url", "hh_url", "telegram_username"]
         help_texts = {"study_group": "Курс определяется по коду группы.",
                       "graduation_year": "Для выпускников. Можно оставить пустым."}
-        labels = {"study_group": "Группа МАИ"}
+        labels = {"study_group": "Группа МАИ", "map_photo": "Показывать моё фото другим на карте при приближении"}
         widgets = {
             "name": forms.TextInput(attrs={"autocomplete": "name", "placeholder": "Имя и фамилия"}),
             "study_group": forms.TextInput(attrs={"placeholder": "М8О-103БВ-26", "spellcheck": "false"}),

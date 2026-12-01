@@ -1,8 +1,9 @@
 from django.contrib.auth import get_user_model
+from django.http import QueryDict
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Contribution, Membership, Profile, Project
+from .models import Contribution, Membership, Profile, Project, Skill, WorkExperience
 
 
 class MapConnectionTests(TestCase):
@@ -143,3 +144,112 @@ class MapConnectionTests(TestCase):
         self.assertEqual(self.graph(), {"needs_profile": True})
         self.client.logout()
         self.assertEqual(self.client.get(reverse("map_connections")).status_code, 302)
+
+    def test_shared_filters_restrict_targets_but_keep_the_complete_chain(self):
+        self.bridge.skills.set(Skill.objects.filter(slug__in=["python", "sql"]))
+        self.bridge.opportunity = "project"
+        self.bridge.save()
+        WorkExperience.objects.create(profile=self.bridge, organization="Лаборатория", role="Аналитик",
+                                      start="2024-01-01", end="2024-11-01")
+        common = {"lens": "connections", "type": "all", "skill": ["python", "sql"],
+                  "group": self.bridge.study_group, "year": "2", "institute": "8",
+                  "program": self.bridge.group_info.program, "admission": "2025", "experience": "junior",
+                  "opportunity": "project", "availability": "seeking", "q": "Миша", "search": "0"}
+        for selection in [{"mode": "from", "distance": "3"},
+                          {"mode": "via", "person": str(self.author.pk), "distance": "3"},
+                          {"mode": "to", "person": str(self.bridge.pk), "distance": "5"}]:
+            query = {**common, **selection}
+            graph = self.graph(**query)
+            self.assertEqual(self.targets(graph), [self.bridge.pk])
+            self.assertEqual(graph["routes"][0]["people"], [self.me.pk, self.author.pk, self.bridge.pk])
+            self.assertEqual({person["id"] for person in graph["people"]}, {self.me.pk, self.author.pk, self.bridge.pk})
+            for route in ["home", "directory", "map_results"]:
+                result = self.client.get(reverse(route), query, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+                self.assertEqual([row["person"] for row in result.context["matches"]], [self.bridge])
+            for route in ["home", "directory"]:
+                page = self.client.get(reverse(route), query)
+                self.assertFalse(page.context["search_open"])
+                preserved = QueryDict(page.context["people_query"])
+                for key, value in query.items():
+                    self.assertEqual(preserved.getlist(key), value if isinstance(value, list) else [value])
+                for other in ["home", "directory"]:
+                    self.assertContains(page, f'href="{reverse(other)}?{preserved.urlencode().replace("&", "&amp;")}"')
+                self.assertContains(page, 'data-mode="connections" aria-pressed="true"')
+                self.assertNotContains(page, 'data-mode="skills"')
+                self.assertNotContains(page, 'data-mode="opportunities"')
+                for field in ["skill", "group", "year", "institute", "program", "admission", "experience", "opportunity", "availability", "mode", "distance", "type", "person", "project"]:
+                    self.assertContains(page, f'name="{field}"')
+            for change in [{"skill": ["react"]}, {"type": "projects"}]:
+                self.assertEqual(self.targets(self.graph(**{**query, **change})), [])
+                page = self.client.get(reverse("directory"), {**query, **change})
+                self.assertEqual(page.context["matches"], [])
+
+    def test_choose_connection_person_from_directory_search(self):
+        hidden = self.person("Лера скрытая")
+        hidden.member.is_active = False
+        hidden.member.save()
+        result = self.client.get(reverse("connection_people"), {"q": "ЛЕРА"}).json()
+        self.assertEqual([p["id"] for p in result["people"]], [self.author.pk])
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("connection_people")).status_code, 302)
+
+    def test_all_equal_shortest_paths_include_group_and_every_project_mediator(self):
+        mediator = self.person("Другой соавтор")
+        self.team(self.me, "Вторая ветка", mediator)
+        self.team(self.author, "Через Леру", self.peer)
+        self.team(mediator, "Через другого", self.peer)
+        query = {"mode": "to", "person": self.peer.pk, "distance": 4}
+        result = self.graph(**query)
+        family = result["routes"][0]
+        self.assertEqual(family["path_count"], "3")
+        self.assertEqual(family["total"], 2)
+        self.assertCountEqual(family["all_people"], [self.me.pk, self.peer.pk, self.author.pk, mediator.pk])
+        self.assertEqual(len(family["all_steps"]), 5)
+        variants = self.graph(**query, variant_target=self.peer.pk)
+        self.assertEqual([r["total"] for r in variants["routes"]], [2, 2, 2])
+        self.assertCountEqual([r["people"] for r in variants["routes"]],
+            [[self.me.pk, self.peer.pk], [self.me.pk, self.author.pk, self.peer.pk], [self.me.pk, mediator.pk, self.peer.pk]])
+        self.assertEqual(variants["routes"][-1]["people"], [self.me.pk, self.peer.pk])
+        self.assertEqual(self.graph(**{**query, "type": "projects"})["routes"][0]["path_count"], "2")
+        self.assertEqual(self.graph(**{**query, "type": "groups"})["routes"][0]["path_count"], "1")
+        circle = self.graph(distance=2)
+        self.assertEqual(next(r for r in circle["routes"] if r["target"] == self.peer.pk)["path_count"], "3")
+
+    def test_many_alternatives_use_compact_graph_and_paginated_details(self):
+        previous = [self.me]
+        for layer in range(5):
+            current = [self.person(f"Узел {layer}-{i}") for i in range(3)]
+            for a in previous:
+                for b in current:
+                    self.team(a, f"Ребро {a.pk}-{b.pk}", b)
+            previous = current
+        target = self.person("Цель")
+        for person in previous:
+            self.team(person, f"Финиш {person.pk}", target)
+        query = {"mode": "to", "person": target.pk, "distance": 6}
+        family = self.graph(**query)["routes"][0]
+        self.assertEqual(family["path_count"], "243")
+        self.assertEqual(len(family["all_people"]), 17)
+        self.assertEqual(len(family["all_steps"]), 42)
+        first = self.graph(**query, variant_target=target.pk)
+        second = self.graph(**query, variant_target=target.pk, after=first["after"])
+        self.assertEqual(len(first["routes"]), 18)
+        self.assertEqual(first["after"], 18)
+        self.assertFalse({tuple(r["people"]) for r in first["routes"]} & {tuple(r["people"]) for r in second["routes"]})
+
+    def test_via_includes_equal_shortest_prefixes_and_no_repeated_people(self):
+        mediator = self.person("Посредник")
+        second = self.person("Вторая ветка")
+        target = self.person("Цель через посредника")
+        self.team(self.me, "Начало второй", second)
+        self.team(self.author, "Первая к посреднику", mediator)
+        self.team(second, "Вторая к посреднику", mediator)
+        self.team(mediator, "После посредника", target)
+        query = {"mode": "via", "person": mediator.pk, "distance": 3}
+        family = next(r for r in self.graph(**query)["routes"] if r["target"] == target.pk)
+        self.assertEqual(family["path_count"], "2")
+        variants = self.graph(**query, variant_target=target.pk)["routes"]
+        self.assertEqual(len(variants), 2)
+        for route in variants:
+            self.assertIn(mediator.pk, route["people"])
+            self.assertEqual(len(route["people"]), len(set(route["people"])))

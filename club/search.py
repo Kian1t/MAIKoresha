@@ -15,6 +15,11 @@ EXPERIENCE = {
     "middle": ("От года до 3 лет", 12, 35),
     "senior": ("От 3 лет", 36, None),
 }
+AVAILABILITY = [
+    ("seeking", "Ищут команду"),
+    ("recruiting", "Авторы проектов с открытым набором"),
+    ("either", "Набор или поиск команды"),
+]
 
 
 def published_profiles():
@@ -54,13 +59,14 @@ def filter_experience(people, level, today):
     return people if maximum is None else people.filter(months__lte=maximum)
 
 
-def search_context(params, *, include_matches=True):
+def search_context(params, *, include_matches=True, member=None, apply_lens=True):
     selected = set(filter(None, params.getlist("skill")))
     query = params.get("q", "").strip()[:150]
     query_group = parse_group(query)
     words = (query_group.code if query_group else query).casefold().split()
     level = params.get("experience", "")
     opportunity = params.get("opportunity", "")
+    availability = params.get("availability", "")
     group = " ".join(params.get("group", "").split())
     selected_group = parse_group(group)
     if selected_group:
@@ -97,6 +103,17 @@ def search_context(params, *, include_matches=True):
                                                output_field=IntegerField())).filter(course=int(year), is_graduate=False)
     if opportunity:
         people = people.filter(opportunity=opportunity)
+    if availability:
+        from projects.models import TeamOpening
+        recruiting = Exists(TeamOpening.objects.filter(project__owner_id=OuterRef("pk"), closed=False))
+        if availability == "seeking":
+            people = people.filter(opportunity="project")
+        elif availability == "recruiting":
+            people = people.filter(recruiting)
+        elif availability == "either":
+            people = people.filter(Q(opportunity="project") | Q(recruiting))
+        else:
+            people = people.none()
     if selected:
         membership = Profile.skills.through.objects.filter(profile_id=OuterRef("pk"), skill__slug__in=selected)
         people = people.filter(Exists(membership.values("profile_id").annotate(n=Count("pk")).filter(n=len(selected))))
@@ -104,6 +121,18 @@ def search_context(params, *, include_matches=True):
     if level in EXPERIENCE:
         people = filter_experience(people, level, today)
     people = filter_words(people, words)
+    lens = params.get("lens", "projects" if params.get("project") else "overview")
+    if lens not in {"overview", "projects", "connections"}:
+        lens = "overview"
+    if apply_lens and lens == "projects" and params.get("project"):
+        from projects.recruitment import published_projects
+        project_id = params["project"]
+        projects = published_projects().filter(pk=int(project_id)) if project_id.isascii() and project_id.isdecimal() and len(project_id) <= 18 else Project.objects.none()
+        people = people.filter(Q(owned_projects__in=projects) | Q(contributions__project__in=projects)).distinct()
+    if apply_lens and lens == "connections":
+        from .map_connections import browse_connections
+        routes, _, _ = browse_connections(params, member)
+        people = people.filter(pk__in=[path[-1] for _, _, path in routes])
     page = Paginator(people.prefetch_related("jobs"), PAGE_SIZE).get_page(params.get("batch")) if include_matches else None
     matches = []
     for person in page or ():
@@ -113,11 +142,14 @@ def search_context(params, *, include_matches=True):
     return {
         "matches": matches, "page": page, "selected": selected, "skills": Skill.objects.order_by("category", "name"),
         "opportunity": opportunity, "opportunities": Profile.OPPORTUNITIES,
+        "availability": availability, "availability_options": AVAILABILITY,
         "query": query, "level": level, "levels": [(key, value[0]) for key, value in EXPERIENCE.items()],
         "group": groups.get(group.casefold(), group), "study_groups": sorted(groups.values(), key=str.casefold),
         "year": year, "study_years": [str(n) for n, _ in Profile._meta.get_field("study_year").choices],
         "institute": institute, "institutes": [str(n) for n in sorted(institutes)],
         "program": program, "programs": sorted(programs.items()),
         "admission": admission, "admissions": [str(n) for n in sorted(admissions, reverse=True)],
-        "filtered": bool(selected or query or level or opportunity or group or year or institute or program or admission),
+        "lens": lens, "project": params.get("project", ""), "people_queryset": people,
+        "filtered": bool(selected or query or level or opportunity or availability or group or year or institute or program or admission
+                         or apply_lens and (lens == "connections" or lens == "projects" and params.get("project"))),
     }

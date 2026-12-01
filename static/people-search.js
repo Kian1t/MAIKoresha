@@ -20,6 +20,7 @@
     const total = catalog.querySelector(".result-count").textContent;
     if (gridResults) {
       document.getElementById("directory-count").textContent = "Найдено участников: " + total;
+      document.getElementById("match-count").textContent = filtered ? "Найдено: " + total : "";
     }
     reset.hidden = !filtered;
     const count = form.querySelectorAll("[name=skill]:checked").length;
@@ -28,11 +29,7 @@
   }
 
   function filters() {
-    const params = new URLSearchParams();
-    for (const [key, value] of new FormData(form)) {
-      if (key !== "search" && value.trim()) params.append(key, value.trim());
-    }
-    return params;
+    return clubBrowse.params();
   }
 
   function viewUrl(params, open) {
@@ -45,12 +42,13 @@
   function syncNavigation(params, push = false) {
     const url = viewUrl(params, !panel.hidden);
     for (const link of viewLinks) link.search = url.search;
+    const switchLink = panel.querySelector('[data-browse-switch]');
+    const switchParams = new URLSearchParams(params);
+    switchParams.set('search', '0');
+    switchLink.search = switchParams;
     trigger.href = viewUrl(params, panel.hidden);
     trigger.dataset.filtered = String(params.size > 0 || isMap && document.getElementById("star-stage").dataset.mode !== "overview");
     close.href = viewUrl(params, false);
-    if (isMap && new URL(location.href).searchParams.has("project")) {
-      url.searchParams.set("project", new URL(location.href).searchParams.get("project"));
-    }
     if (push) history.pushState(null, "", url);
     else history.replaceState(null, "", url);
   }
@@ -98,23 +96,18 @@
         }
         if (first) {
           if (!initial) {
-            batch.catalog.open = true;
+            if (isMap) batch.catalog.open = results.querySelector("details.map-catalog")?.open ?? false;
             results.replaceChildren(batch.catalog);
             if (gridResults) gridResults.replaceChildren(batch.grid);
           }
-          for (const row of batch.catalog.querySelectorAll("[data-person]")) seen.add(row.dataset.person);
+          for (const row of (batch.grid || batch.catalog).querySelectorAll("[data-person]")) seen.add(row.dataset.person);
           syncResults();
         } else {
-          const fresh = new Set();
-          const list = results.querySelector(".map-catalog ul");
-          for (const row of batch.catalog.querySelectorAll("li[data-person]")) {
+          const list = gridResults ? gridResults.firstElementChild : results.querySelector(".map-catalog ul");
+          for (const row of (batch.grid || batch.catalog).querySelectorAll("[data-person]")) {
             if (seen.has(row.dataset.person)) continue;
             seen.add(row.dataset.person);
-            fresh.add(row.dataset.person);
             list.append(row);
-          }
-          if (gridResults) for (const item of [...batch.grid.children]) {
-            if (fresh.has(item.dataset.person)) gridResults.firstElementChild.append(item);
           }
         }
         if (isMap) document.dispatchEvent(new CustomEvent("map:matches", {
@@ -143,16 +136,10 @@
     syncNavigation(params);
     timer = setTimeout(() => refresh(params), delay);
   }
-  query.addEventListener("input", () => schedule(160));
-  form.addEventListener("change", event => {
-    if (event.target !== query) schedule();
-  });
+  document.addEventListener("browse:change", () => schedule(160));
   form.addEventListener("submit", event => { event.preventDefault(); schedule(); });
   function clearFilters() {
-    query.value = "";
-    for (const select of form.querySelectorAll("select")) select.value = "";
-    for (const box of form.querySelectorAll(":checked[type=checkbox]")) box.checked = false;
-    schedule();
+    clubBrowse.reset();
   }
   reset.addEventListener("click", event => { event.preventDefault(); clearFilters(); });
   document.addEventListener("map:reset-filters", clearFilters);
@@ -174,7 +161,6 @@
   }
   trigger.addEventListener("click", toggleSearch);
   close.addEventListener("click", toggleSearch);
-  panel.querySelector(".close-map-panel")?.addEventListener("click", () => close.click());
   document.addEventListener("map:close-search", () => { if (!panel.hidden) close.click(); });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !panel.hidden) panel.querySelector(".search-close").click();
@@ -188,6 +174,7 @@
     url.searchParams.delete("page");
     history.replaceState(null, "", url);
   }
+  syncNavigation(filters());
   if (isMap) {
     if (!panel.hidden || filters().size) {
       if (filters().size) document.dispatchEvent(new CustomEvent("map:filter-pending", {

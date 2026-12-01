@@ -21,7 +21,7 @@ from projects.recruitment import attach_project_cards, published_projects
 from . import galaxies
 from .forms import ProfileForm, ProjectForm
 from .imported_profile import aggregate_fields
-from .map_connections import MAX_DISTANCE, PAGE_SIZE, find_connections, path_page
+from .map_connections import MAX_DISTANCE, PAGE_SIZE, connection_options, find_connections, path_page
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
 from .search import published_profiles, search_context
@@ -50,12 +50,13 @@ def member_only(view=None, *, image=False):
 
 
 def people_view_context(request, member, view, open_search=False, *, include_matches=True):
-    context = search_context(request.GET, include_matches=include_matches)
+    context = search_context(request.GET, include_matches=include_matches, member=member)
     filters = request.GET.copy()
     filters.pop("search", None)
     filters.pop("page", None)
     filters.pop("batch", None)
-    filters.pop("project", None)
+    options = connection_options(request.GET)
+    selected_person = published_profiles().filter(pk=options["person"]).values("id", "name").first() if options["person"] else None
     opened = filters.copy()
     opened["search"] = "1"
     search_open = request.GET.get("search") != "0" and (open_search or context["filtered"] or "search" in request.GET)
@@ -65,6 +66,7 @@ def people_view_context(request, member, view, open_search=False, *, include_mat
         member=member, people_view=view, people_path=reverse(view), search_open=search_open,
         open_search_url=reverse(view, query=opened), close_search_url=reverse(view, query=filters),
         people_query=(opened if search_open else filters).urlencode(),
+        connection_options=options, connection_person=selected_person,
     )
     return context
 
@@ -119,14 +121,35 @@ def map_connections(request, member):
         if not published_profiles().filter(pk=person).exists():
             return JsonResponse({}, status=404)
     routes, reason, prefix = find_connections(origin, kind, distance, mode, person)
+    families = routes.families
+    basic = search_context(request.GET, include_matches=False, apply_lens=False)
+    if basic["filtered"]:
+        matching = set(basic["people_queryset"].filter(pk__in=[path[-1] for _, _, path in routes]).values_list("pk", flat=True))
+        routes = [route for route in routes if route[2][-1] in matching]
     offset = int(after)
+    if "variant_target" in request.GET:
+        from itertools import islice
+        target = positive_id(request.GET["variant_target"])
+        if target not in {route[2][-1] for route in routes}:
+            return JsonResponse({}, status=404)
+        family = families[target]
+        variants = list(islice(family.variants(), offset, offset + PAGE_SIZE + 1))
+        return JsonResponse({**path_page(variants[:PAGE_SIZE], member, kind), "path_count": str(family.graph[2]),
+                             "after": offset + PAGE_SIZE if len(variants) > PAGE_SIZE else None})
     page_routes = routes[offset:offset + PAGE_SIZE]
-    result = path_page(([prefix] if prefix else []) + page_routes, member, kind)
+    result = path_page(([prefix] if prefix else []) + page_routes, member, kind, families)
     result["prefix"] = next((route for route in result["routes"] if mode == "via" and route["target"] == person), None)
     if result["prefix"]:
         result["routes"].remove(result["prefix"])
     return JsonResponse({**result, "reason": reason, "total": len(routes),
                          "after": offset + PAGE_SIZE if offset + PAGE_SIZE < len(routes) else None})
+
+
+@member_only
+def connection_people(request, member):
+    from .search import filter_words
+    people = filter_words(published_profiles(), request.GET.get("q", "").strip()[:100].casefold().split())
+    return JsonResponse({"people": list(people.values("id", "name", "study_group")[:20])})
 
 
 @member_only

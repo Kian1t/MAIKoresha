@@ -1,40 +1,44 @@
 <aside id="map-search" class="map-search liquid" aria-labelledby="search-title"{% if not search_open %} hidden{% endif %}>
   <div class="search-scroll">
-  <div class="search-heading"><h2 id="search-title">{% if people_view == "home" %}Поиск и режимы{% else %}Поиск{% endif %}</h2><a class="search-close" href="{{ close_search_url }}" aria-label="Закрыть поиск">×</a></div>
-  {% if people_view == "home" %}
-  <div id="map-mode" class="map-mode-options" role="group" aria-label="Режим карты">
-    <button type="button" data-mode="overview" aria-pressed="true">Обзор</button>
-    <button type="button" data-mode="skills" aria-pressed="false">Навыки</button>
-    <button type="button" data-mode="projects" aria-pressed="false">Проекты</button>
-    <button type="button" data-mode="opportunities" aria-pressed="false">Возможности</button>
-    <button type="button" data-mode="connections" aria-pressed="false">Знакомства</button>
+  <div class="search-heading"><h2 id="search-title">Поиск и режимы</h2><a class="search-close" href="{{ close_search_url }}" aria-label="Закрыть поиск">×</a></div>
+  <div id="map-mode" class="map-mode-options" role="group" aria-label="Режим просмотра">
+    <button type="button" data-mode="overview" aria-pressed="{% if lens == 'overview' %}true{% else %}false{% endif %}">Обзор</button>
+    <button type="button" data-mode="projects" aria-pressed="{% if lens == 'projects' %}true{% else %}false{% endif %}">Проекты</button>
+    <button type="button" data-mode="connections" aria-pressed="{% if lens == 'connections' %}true{% else %}false{% endif %}">Знакомства</button>
   </div>
   <div class="map-mode-settings">
-    <label id="project-control" hidden>Команда проекта<select id="project-jump"><option value="">Выберите проект</option></select></label>
-    <div id="skill-status" hidden><output id="match-count" aria-live="polite"></output></div>
-    <div id="opportunity-hint" hidden><span><b class="seeking-symbol">＋</b> Ищу команду</span><span><b class="opening-symbol">◇</b> Набор в проект</span></div>
-    <div id="connections-hint" hidden>
-      <label>Направление связей<select id="connection-mode"><option value="from">От меня</option><option value="via">Через кого-то</option><option value="to">К кому-то</option></select></label>
-      <div id="connection-person-control" hidden><p id="connection-person"></p><button type="button" class="text-link" id="choose-connection-person">Выбрать на карте</button></div>
-      <label><span id="connection-distance-label">Дистанция от меня</span><input id="circle-distance" type="number" min="1" max="12" value="1" step="1" inputmode="numeric" aria-describedby="connection-range"></label>
+    <label id="project-control"{% if lens != 'projects' %} hidden{% endif %}>Команда проекта<select id="project-jump" name="project" form="map-filters" data-selected="{{ project }}" data-index="{% url 'map_projects' %}"><option value="">Выберите проект</option>{% if project %}<option value="{{ project }}" selected>Загружаем проект…</option>{% endif %}</select></label>
+    <div id="skill-status"><output id="match-count" aria-live="polite"></output></div>
+    <div id="connections-hint"{% if lens != 'connections' %} hidden{% endif %}>
+      <label>Направление связей<select id="connection-mode" name="mode" form="map-filters"><option value="from"{% if connection_options.mode == 'from' %} selected{% endif %}>От меня</option><option value="via"{% if connection_options.mode == 'via' %} selected{% endif %}>Через кого-то</option><option value="to"{% if connection_options.mode == 'to' %} selected{% endif %}>К кому-то</option></select></label>
+      <div id="connection-person-control"{% if connection_options.mode == 'from' %} hidden{% endif %}>
+        <p id="connection-person">{{ connection_person.name }}</p>
+        <input type="hidden" name="person" form="map-filters" id="connection-person-id" value="{{ connection_person.id|default:'' }}">
+        <label>Найти человека<input type="search" id="connection-person-query" placeholder="Имя или группа" autocomplete="off" data-url="{% url 'connection_people' %}"></label>
+        <div id="connection-person-results" aria-live="polite"></div>
+        {% if people_view == "home" %}<button type="button" class="text-link" id="choose-connection-person">Выбрать на карте</button>{% endif %}
+      </div>
+      <label><span id="connection-distance-label">Дистанция от меня</span><input id="circle-distance" name="distance" form="map-filters" type="number" min="1" max="12" value="{{ connection_options.distance }}" step="1" inputmode="numeric" aria-describedby="connection-range"></label>
       <small id="connection-range">От 1 до 12 рукопожатий</small>
-      <label>Тип связи<select id="connection-type"><option value="all">Проекты и группы</option><option value="projects">Только проекты</option><option value="groups">Только группы</option></select></label>
+      <label>Тип связи<select id="connection-type" name="type" form="map-filters"><option value="all"{% if connection_options.kind == 'all' %} selected{% endif %}>Проекты и группы</option><option value="projects"{% if connection_options.kind == 'projects' %} selected{% endif %}>Только проекты</option><option value="groups"{% if connection_options.kind == 'groups' %} selected{% endif %}>Только группы</option></select></label>
       <output id="connection-summary" aria-live="polite"></output>
       <p id="connection-instruction">Выберите человека, чтобы выделить всю цепочку от вас.</p>
       <p>Сплошная линия — общий проект (+1). Пунктир — полная группа в профилях (+2).</p>
     </div>
     <button type="button" id="retry-index" hidden>Повторить загрузку проектов</button>
   </div>
-  {% endif %}
   <form id="map-filters" action="{{ people_path }}" method="get" data-results-url="{{ people_path }}">
     <input type="hidden" name="search" value="1">
+    <input type="hidden" name="lens" value="{{ lens }}" id="browse-lens">
     <label class="search-box"><span class="visually-hidden">Имя, группа, роль или компания</span><input type="search" name="q" maxlength="150" placeholder="Имя, группа, роль или компания" value="{{ query }}" autocomplete="off"></label>
     <div class="search-selects">
       {% include "study_filters.html" %}
       <label>Опыт работы<select name="experience"><option value="">Любой</option>{% for key,label in levels %}<option value="{{ key }}"{% if level == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
       <label>Что предложить<select name="opportunity"><option value="">Все варианты</option>{% for key,label in opportunities %}<option value="{{ key }}"{% if opportunity == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label class="availability-filter">Возможности<select name="availability"><option value="">Все участники</option>{% for key,label in availability_options %}<option value="{{ key }}"{% if availability == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     </div>
-    <details class="skill-picker">
+    <div id="opportunity-hint" hidden><span><b class="seeking-symbol">＋</b> Ищу команду</span><span><b class="opening-symbol">◇</b> Набор в проект</span></div>
+    <details class="skill-picker"{% if selected %} open{% endif %}>
       <summary>Навыки <span id="skill-count">{% if selected %}{{ selected|length }}{% endif %}</span></summary>
       <div class="skill-options">{% regroup skills by category as groups %}{% for group in groups %}
         <fieldset><legend>{{ group.grouper }}</legend>{% for skill in group.list %}<label><input type="checkbox" name="skill" value="{{ skill.slug }}"{% if skill.slug in selected %} checked{% endif %}>{{ skill.name }}</label>{% endfor %}</fieldset>
@@ -44,10 +48,11 @@
     <a id="reset-search" href="{{ people_path }}?search=1"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
     <noscript><button class="button">Применить</button></noscript>
   </form>
-  <div id="catalog-results">{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
+  <div id="catalog-results"{% if people_view != 'home' %} hidden{% endif %}>{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
+  {% if people_view == "home" %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'directory' %}{% if people_query %}?{{ people_query }}{% endif %}">В каталог</a>
+  {% else %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'home' %}{% if people_query %}?{{ people_query }}{% endif %}">К карте</a>{% endif %}
   {% if people_view == "home" %}
   <label class="galaxy-navigation">Перейти к курсу<select id="galaxy-jump"><option value="" disabled selected>Выберите курс или выпускников</option>{% for g in sky.galaxies %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
-  <button type="button" class="button close-map-panel">К карте</button>
   {% endif %}
   <span class="visually-hidden" id="search-status" role="status"></span>
   </div>

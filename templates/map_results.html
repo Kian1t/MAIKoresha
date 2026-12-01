@@ -1,4 +1,7 @@
-<details class="map-catalog"{% if filtered %} open{% endif %} data-filtered="{{ filtered|yesno:'true,false' }}"{% if page.has_next %} data-next-batch="{{ page.next_page_number }}"{% endif %}>
+{% if people_view == 'directory' %}
+<div class="map-catalog" data-filtered="{{ filtered|yesno:'true,false' }}"{% if page.has_next %} data-next-batch="{{ page.next_page_number }}"{% endif %}><span class="result-count">{{ page.paginator.count }}</span></div>
+{% else %}
+<details class="map-catalog" data-filtered="{{ filtered|yesno:'true,false' }}"{% if page.has_next %} data-next-batch="{{ page.next_page_number }}"{% endif %}>
   <summary>Каталог <span class="result-count">{{ page.paginator.count }}</span></summary>
   <ul>{% for result in matches %}{% with person=result.person %}
     <li data-person="{{ person.pk }}"><a class="catalog-person" href="{% url 'person' person.pk %}">
@@ -8,3 +11,4 @@
     </a></li>
   {% endwith %}{% empty %}<li class="no-matches">Участников с такими параметрами пока нет.</li>{% endfor %}</ul>
 </details>
+{% endif %}

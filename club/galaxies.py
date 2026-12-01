@@ -46,7 +46,7 @@ def star(profile, member):
     return {"id": profile.pk, "name": profile.name, "group": profile.study_group, "region": region(profile),
             "self": profile.member_id == member.pk, "url": reverse("person", args=[profile.pk]),
             "skills": [skill.name for skill in profile.skills.all()],
-            "avatar": profile.member.thumbnail_url if profile.map_photo else "",
+            "avatar": profile.member.thumbnail_url if profile.map_photo or profile.member_id == member.pk else "",
             "available": profile.opportunity == "project"}
 
 

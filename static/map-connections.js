@@ -5,21 +5,23 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
   const summary = document.getElementById("connection-summary");
   const list = document.getElementById("connection-steps");
   const distance = document.getElementById("circle-distance");
-  const kind = document.getElementById("connection-type");
   const mode = document.getElementById("connection-mode");
-  const personControl = document.getElementById("connection-person-control");
   const personLabel = document.getElementById("connection-person");
   const choose = document.getElementById("choose-connection-person");
-  const instruction = document.getElementById("connection-instruction");
   const routeControl = document.getElementById("connection-route-control");
   const routePicker = document.getElementById("connection-route");
+  const variantControl = document.getElementById("path-variant-control");
+  const variantPicker = document.getElementById("path-variant");
+  const moreVariants = document.getElementById("more-path-variants");
+  const variants = new Map();
+  let variantTarget, variantRequest;
   const back = document.getElementById("return-circle");
   const fit = document.getElementById("fit-path");
   const retry = document.getElementById("retry-path");
   const edit = document.getElementById("connection-profile");
   const highlighted = new Set(), routes = new Map(), steps = new Map();
-  let edges = [], path = [], request, origin, selectedPerson, selectedRoute, choosing = false;
-  let resultMessage = "", loading = false, prefix;
+  let edges = [], path = [], request, origin, selectedPerson, selectedRoute;
+  let resultMessage = "", loading = false, prefix, refreshTimer;
 
   function message(text) {
     status.textContent = text;
@@ -38,15 +40,7 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     return count + " " + word;
   }
   function controls() {
-    personControl.hidden = mode.value === "from";
-    personLabel.textContent = selectedPerson?.name || "Человек ещё не выбран";
     choose.textContent = selectedPerson ? "Выбрать другого на карте" : "Выбрать на карте";
-    document.getElementById("connection-distance-label").textContent =
-      mode.value === "to" ? "Предел поиска" : "Дистанция от меня";
-    instruction.textContent = mode.value === "via" ?
-      "Сначала кратчайший путь до посредника, затем дальше без возврата к пройденным людям. Выберите результат, чтобы увидеть всю цепочку." :
-      mode.value === "to" ? "Выберите конечного человека на карте. Найдём путь в пределах выбранной суммы." :
-      "Выберите человека, чтобы выделить всю цепочку от вас.";
     title.textContent = mode.selectedOptions[0].textContent +
       (selectedPerson && mode.value !== "from" ? " · " + selectedPerson.name : "");
   }
@@ -55,16 +49,26 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     if (origin) highlighted.add(origin);
     if (selectedPerson && mode.value !== "from") highlighted.add(selectedPerson.id);
     list.replaceChildren();
-    const route = routes.get(selectedRoute) || (!routes.size ? prefix : null);
-    const shown = route ? [route] : [...routes.values()];
+    const family = routes.get(selectedRoute) || (!routes.size ? prefix : null);
+    const changedTarget = variantTarget !== selectedRoute;
+    if (changedTarget) {
+      variantTarget = selectedRoute;
+      variantPicker.value = "";
+      variantPicker.replaceChildren(new Option("Все кратчайшие пути", ""));
+    }
+    const alternatives = variants.get(selectedRoute);
+    if (changedTarget && alternatives) populateVariants(alternatives);
+    const chosen = variantPicker.value ? alternatives?.paths[Number(variantPicker.value) - 1] : null;
+    const route = chosen || family;
+    const shown = route ? [chosen || family] : [...routes.values()];
     if (prefix && !route) shown.push(prefix);
     const edgeIds = new Set();
     for (const chain of shown) {
-      for (const id of chain.people) highlighted.add(id);
-      for (const key of chain.steps) edgeIds.add(key);
+      for (const id of chain.all_people) highlighted.add(id);
+      for (const key of chain.all_steps) edgeIds.add(key);
     }
     edges = [...edgeIds].map(key => steps.get(key));
-    path = route ? route.people : [];
+    path = route ? route.all_people : [];
     for (const key of route?.steps || []) {
       const step = steps.get(key);
       const a = stars.get(step.source).person, b = stars.get(step.target).person;
@@ -93,10 +97,19 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     back.textContent = mode.value === "via" ? "Все цепочки через посредника" : "Все цепочки от меня";
     routeControl.hidden = mode.value === "to" || !routes.size;
     routePicker.value = route ? String(route.target) : "";
-    message(route ? (route === prefix ? resultMessage + " До посредника · " : "Итого · ") + handshakeLabel(route.total) : resultMessage);
+    variantControl.hidden = !family || family.path_count === "1";
+    moreVariants.hidden = variantControl.hidden || alternatives?.after === null;
+    moreVariants.disabled = Boolean(variantRequest);
+    moreVariants.textContent = alternatives ? "Ещё варианты путей" : "Открыть варианты путей";
+    message(route ? (route === prefix ? resultMessage + " До посредника · " : "Итого · ") + handshakeLabel(route.total) +
+      (family.path_count !== "1" ? " · Кратчайших путей: " + family.path_count + (chosen ? " · Выбран путь " + variantPicker.value : " · На карте все, ниже первый") : "") : resultMessage);
     invalidate();
   }
   async function refresh() {
+    variantRequest?.abort();
+    variantRequest = null;
+    variants.clear();
+    variantTarget = null;
     request?.abort();
     request = new AbortController();
     const controller = request;
@@ -107,6 +120,8 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     routePicker.replaceChildren(new Option("Все цепочки", ""));
     retry.hidden = true;
     edit.hidden = Boolean(origin);
+    const personId = Number(document.getElementById("connection-person-id").value);
+    selectedPerson = personId ? {id: personId, name: personLabel.textContent} : null;
     controls();
     if (!origin) {
       resultMessage = "Заполните профиль, чтобы увидеть свою звезду и связи.";
@@ -118,16 +133,13 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
       render();
       return;
     }
-    if (mode.value !== "from" && (!selectedPerson || choosing)) {
+    if (mode.value !== "from" && !selectedPerson) {
       resultMessage = mode.value === "via" ? "Нажмите звезду посредника на карте." : "Нажмите звезду конечного человека на карте.";
       render();
       return;
     }
     const url = new URL(stage.dataset.connections, location.href);
-    url.searchParams.set("type", kind.value);
-    url.searchParams.set("mode", mode.value);
-    url.searchParams.set("distance", distance.value);
-    if (mode.value !== "from") url.searchParams.set("person", selectedPerson.id);
+    url.search = clubBrowse.params();
     loading = true;
     resultMessage = "Ищем цепочки…";
     render();
@@ -176,12 +188,9 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
   function select(person) {
     if (person.id === origin) {
       mode.value = "from";
-      choosing = false;
-      refresh();
-    } else if (mode.value !== "from" && (choosing || !selectedPerson || mode.value === "to")) {
-      selectedPerson = person;
-      choosing = false;
-      refresh();
+      clubBrowse.setLens("connections");
+    } else if (mode.value !== "from" && (!document.getElementById("connection-person-id").value || mode.value === "to")) {
+      clubBrowse.selectPerson(person);
     } else if (routes.has(person.id)) {
       selectedRoute = person.id;
       render();
@@ -189,11 +198,46 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
       message(loading ? "Цепочки ещё загружаются." : "У этого участника нет цепочки на выбранной дистанции. Измените дистанцию или выберите «К кому-то».");
     }
   }
-  mode.onchange = () => { choosing = mode.value !== "from" && !selectedPerson; refresh(); };
-  distance.onchange = kind.onchange = retry.onclick = refresh;
+  retry.onclick = refresh;
+  moreVariants.onclick = async () => {
+    const target = selectedRoute;
+    if (!target || variantRequest) return;
+    const controller = new AbortController();
+    variantRequest = controller;
+    moreVariants.disabled = true;
+    const state = variants.get(target) || {paths: [], after: 0};
+    const url = new URL(stage.dataset.connections, location.href);
+    url.search = clubBrowse.params();
+    url.searchParams.set("variant_target", target);
+    url.searchParams.set("after", state.after || 0);
+    try {
+      const response = await fetch(url, {signal: controller.signal});
+      if (!response.ok || response.redirected) throw Error();
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      state.paths.push(...data.routes);
+      state.after = data.after;
+      variants.set(target, state);
+      if (selectedRoute === target) populateVariants(state);
+    } catch {
+      if (!controller.signal.aborted) message("Не удалось загрузить варианты. Повторите загрузку.");
+    } finally {
+      if (variantRequest === controller) {
+        variantRequest = null;
+        render();
+      }
+    }
+  };
+  function populateVariants(state) {
+    const selected = variantPicker.value;
+    variantPicker.replaceChildren(new Option("Все кратчайшие пути", ""));
+    state.paths.forEach((route, i) => variantPicker.add(new Option("Путь " + (i + 1) + " · " +
+      route.people.map(id => id === origin ? "Вы" : stars.get(id).person.name).join(" → "), String(i + 1))));
+    variantPicker.value = selected;
+  }
+  variantPicker.onchange = render;
   choose.onclick = () => {
-    choosing = true;
-    refresh();
+    clubBrowse.selectPerson(null);
     document.dispatchEvent(new CustomEvent("map:close-search"));
   };
   routePicker.onchange = () => { selectedRoute = Number(routePicker.value) || null; render(); };
@@ -236,23 +280,27 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     if (best === undefined) return;
     if (!selectedRoute && routes.size) {
       const edge = edges[best];
-      const route = [...routes.values()].find(chain => chain.steps.some(key => steps.get(key) === edge));
+      const route = [...routes.values()].find(chain => chain.all_steps.some(key => steps.get(key) === edge));
+      if (!route) return;
       selectedRoute = route.target;
       render();
     } else {
-      const row = list.children[best];
-      row.focus({preventScroll: true});
-      panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top - 12;
+      const edge = edges[best];
+      const a = stars.get(edge.source).person, b = stars.get(edge.target).person;
+      message((a.id === origin ? "Вы" : a.name) + " → " + b.name + " · +" + edge.cost + " · " +
+        [edge.projects.map(project => project.title).join(", "), edge.group].filter(Boolean).join(" · "));
     }
   }
   new ResizeObserver(invalidate).observe(panel);
   return {highlighted, select, draw, pickEdge,
     toggle(active, own) {
+      clearTimeout(refreshTimer);
       request?.abort();
+      variantRequest?.abort();
       panel.hidden = !active;
       if (active) {
         origin = own?.person.id;
-        refresh();
+        refreshTimer = setTimeout(refresh, 160);
       }
     }
   };

@@ -3,13 +3,13 @@
 {% block title %}Карта клуба · Мои кореша{% endblock %}
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
-<link rel="stylesheet" href="{% static 'star-map.css' %}?v=weighted-paths">
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=plain-star-labels">
 <script defer src="{% static 'galaxy-loader.js' %}?v=infinite"></script>
 <script defer src="{% static 'star-card.js' %}?v=paths"></script>
-<script defer src="{% static 'map-connections.js' %}?v=2"></script>
+<script defer src="{% static 'map-connections.js' %}?v=all-shortest-paths-2"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
 <script defer src="{% static 'territories.js' %}?v=2"></script>
-<script defer src="{% static 'star-map.js' %}?v=weighted-paths"></script>
+<script defer src="{% static 'star-map.js' %}?v=all-shortest-paths-2"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title">
@@ -36,6 +36,8 @@
   <h2 id="connection-title" tabindex="-1">Мой круг</h2>
   <p id="connection-status" role="status"></p>
   <label id="connection-route-control" hidden>Цепочка до участника<select id="connection-route"><option value="">Все цепочки</option></select></label>
+  <label id="path-variant-control" hidden>Кратчайшие пути<select id="path-variant"><option value="">Все пути</option></select></label>
+  <button type="button" class="text-link" id="more-path-variants" hidden>Ещё варианты путей</button>
   <ol id="connection-steps" aria-label="Шаги пути" hidden></ol>
   <div class="connection-actions">
     <button type="button" class="text-link" id="return-circle" hidden>Вернуться к моему кругу</button>
@@ -45,7 +47,7 @@
   </div>
 </section>
 <div class="sky-bottom"><div class="sky-status"><output id="region-status" aria-live="polite"></output><button type="button" id="retry-sky" hidden>Повторить загрузку звёзд</button></div>
-<div class="sky-tools liquid" role="group" aria-label="Управление картой"><button id="overview">Вся карта</button>{% if has_profile %}<button id="center">К себе</button>{% endif %}<button id="zoom-out" aria-label="Отдалить">−</button><output id="scale" aria-label="Масштаб"></output><button id="zoom-in" aria-label="Приблизить">+</button></div></div>
+<div class="sky-tools liquid" role="group" aria-label="Управление картой"><button id="overview">Вся карта</button><button id="zoom-out" aria-label="Отдалить">−</button><output id="scale" aria-label="Масштаб"></output><button id="zoom-in" aria-label="Приблизить">+</button></div></div>
 </section>
 {% endblock %}
 {% block people_data %}

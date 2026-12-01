@@ -15,10 +15,11 @@
 .sky-status button { color:var(--ink); background:#171a22; border:1px solid #ffffff25; border-radius:18px; padding:8px 12px; font:inherit; }
 .sky-tools { display:flex; align-items:center; border-radius:2rem; pointer-events:auto; overflow:hidden; touch-action:manipulation; }
 .sky-tools button { min-width:40px; height:40px; background:none; color:#dae2f1; border:0; font-size:1.25rem; }
-.sky-tools button:hover, .sky-tools button:focus-visible { background:#28282b; }
+.sky-tools button { border-radius:50%; -webkit-tap-highlight-color:transparent; }
+.sky-tools button:hover { color:#fff; text-shadow:0 0 8px #c5e1ff; }
+.sky-tools button:focus-visible { outline:2px solid #a7c8ff; outline-offset:-4px; }
 .sky-tools output { font:.76rem ui-monospace,monospace; }
-.sky-tools #overview,.sky-tools #center { font-size:.8rem; padding:0 10px; white-space:nowrap; }
-.sky-tools #center { border-left:1px solid #39393c; }
+.sky-tools #overview { font-size:.8rem; padding:0 10px; white-space:nowrap; }
 .map-star { position:absolute; top:0; left:0; width:32px; height:32px; display:grid; place-items:center; border:0; padding:0; background:none; border-radius:50%; color:hsl(var(--territory-hue) 65% 84%); }
 .map-star::after { content:""; position:absolute; pointer-events:none; width:90px; height:90px; border-radius:50%; background:radial-gradient(circle,currentColor,transparent 67%); opacity:calc(.16 * var(--star-light)); }
 .map-star.self { color:#ffdfa1; z-index:5; }
@@ -29,10 +30,11 @@
 .star-core::after { transform:translate(-50%,-50%) rotate(90deg); }
 .self .star-core { width:13px; height:13px; opacity:1; background:#fff9df; box-shadow:0 0 5px 3px #ffe1a5,0 0 19px 7px #e1a454a8,0 0 50px 19px #d69c4326; }
 .map-star.self::before { content:""; position:absolute; z-index:2; inset:-5px; border:2px solid #ffdfa1; border-radius:50%; box-shadow:0 0 0 1px #171408, inset 0 0 0 1px #171408; pointer-events:none; }
-.star-name { position:absolute; top:100%; left:50%; transform:translateX(-50%); color:#e5eafa; font-size:.8rem; white-space:nowrap; text-shadow:0 1px 4px #000,0 1px 9px #000; }
+.star-name { position:absolute; top:100%; left:50%; transform:translateX(-50%); color:#e5eafa; font-size:.8rem; white-space:nowrap; text-shadow:0 1px 4px #000,0 1px 9px #000; max-width:190px; overflow:hidden; text-overflow:ellipsis; visibility:hidden; pointer-events:none; }
+.map-star.name-visible .star-name,.map-star.self .star-name { visibility:visible; }
 .map-star.label-left .star-name { left:auto; right:0; transform:none; }
 .map-star:hover,.map-star:focus-visible { z-index:4; }
-.map-star:hover .star-name,.map-star:focus-visible .star-name { color:#fff; background:#242427; }
+.map-star:hover .star-name,.map-star:focus-visible .star-name { color:#fff; }
 .map-star.self .star-name { top:calc(100% + 7px); z-index:2; padding:1px 6px; border-radius:9px; background:#221b10; color:#ffe4aa; font-weight:650; }
 .map-star.self.label-right .star-name { left:0; transform:none; }
 .self-pointer { position:absolute; z-index:5; top:0; left:0; display:flex; align-items:center; justify-content:center; gap:7px; min-width:64px; min-height:44px; padding:0 9px; border:1px solid #ffdfa1; border-radius:22px; background:#241d13; color:#ffe4aa; font-size:.8rem; font-weight:650; touch-action:manipulation; }
@@ -43,7 +45,6 @@
 .dense-overview .map-star:not(.self) { width:20px; height:20px; }
 .dense-overview .map-star:not(.self)::after { width:38px; height:38px; }
 .dense-overview .map-star:not(.self) .star-core { width:calc(var(--star-size) * .55); height:calc(var(--star-size) * .55); box-shadow:0 0 3px 1px currentColor,0 0 9px 2px currentColor; }
-.dense-overview .map-star:not(.self):not(:hover):not(:focus-visible):not([aria-expanded="true"]) .star-name { visibility:hidden; }
 .galaxy-label,.cluster-label,.project-node { position:absolute; left:0; top:0; white-space:nowrap; border-radius:16px; cursor:pointer; }
 .galaxy-label,.cluster-label { line-height:1.15; padding:5px 9px; font:inherit; border:0; text-shadow:0 1px 8px #000; }
 .galaxy-label { font-size:.86rem; font-weight:650; z-index:2; color:hsl(var(--hue) 65% 85%); background:#10141ca6; }
@@ -52,10 +53,11 @@
 .project-node { z-index:3; padding:4px 9px; max-width:160px; overflow:hidden; text-overflow:ellipsis; font-size:.8rem; color:#ffdfaa; background:#332819; border:1px solid #af8750; }
 .overlay-active .map-star:not(.self):not(.highlight):not(:focus-visible):not([aria-expanded=true]) { opacity:.28; }
 .overlay-active .highlight:not(.self) .star-core { outline:2px solid #ffdfa5; outline-offset:3px; }
+.overlay-active .highlight:not(.self) .star-portrait { outline:2px solid #ffdfa5; outline-offset:3px; }
 .overlay-active .map-star.self.highlight::before { outline:2px dashed #91ddff; outline-offset:3px; }
 .seeking-badge { display:none; position:absolute; left:22px; top:-8px; align-items:center; gap:3px; white-space:nowrap; padding:1px 5px 1px 2px; border-radius:10px; background:#102a23ef; color:#b8f5db; font-size:.65rem; }
 .seeking-badge b { color:#7ee0b6; font-size:.9rem; }
-[data-mode=opportunities] .seeking-badge { display:flex; }
+[data-availability=seeking] .highlight .seeking-badge,[data-availability=either] .highlight .seeking-badge { display:flex; }
 .map-star.label-left .seeking-badge { left:auto; right:22px; }
 .opening-node { position:absolute; left:0; top:0; z-index:3; max-width:160px; padding:4px 7px; border:1px solid #be954c8a; border-radius:6px; background:#292315f0; color:#ffe2ab; font-size:.7rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .star-card { position:absolute; z-index:6; width:min(280px,calc(100% - 16px)); padding:1rem; max-height:min(420px,calc(100% - var(--map-header-height) - 16px)); overflow:auto; overflow-wrap:anywhere; background:linear-gradient(145deg,#ffffff18,transparent 65%),rgb(23 26 34 / 95%); border:1px solid #ffffff38; border-radius:20px; backdrop-filter:blur(22px) saturate(145%); box-shadow:var(--rim),0 12px 40px #0007; }
@@ -77,12 +79,10 @@
 .connection-panel { position:absolute; z-index:5; left:clamp(12px,4vw,48px); bottom:68px; width:min(390px,calc(100% - 24px)); max-height:34dvh; overflow:auto; overscroll-behavior:contain; padding:12px 16px; border-radius:18px; background:#141820f2; font-size:.86rem; }
 .connection-panel h2 { font-size:1.04rem; line-height:1.3; }
 .connection-panel p { margin:.3rem 0 0; color:#d5deed; }
-#connection-route-control { display:block; margin-top:.5rem; }
-#connection-route-control[hidden] { display:none; }
-#connection-route-control select { display:block; width:100%; margin-top:.35rem; padding:9px 10px; border:1px solid #ffffff25; border-radius:10px; background:#1b2029; color:var(--ink); font:inherit; }
-#connection-person-control .text-link { border:0; background:none; color:inherit; font:inherit; padding:.45rem 0; }
-#connections-hint input { margin:.3rem 0; }
-#connections-hint small { display:block; margin-bottom:.75rem; color:var(--muted); }
+#connection-route-control,#path-variant-control { display:block; margin-top:.5rem; }
+#connection-route-control[hidden],#path-variant-control[hidden] { display:none; }
+#connection-route-control select,#path-variant { display:block; width:100%; margin-top:.35rem; padding:9px 10px; border:1px solid #ffffff25; border-radius:10px; background:#1b2029; color:var(--ink); font:inherit; }
+#more-path-variants { color:var(--ink); background:none; border:0; font:inherit; padding:.5rem 0; cursor:pointer; }
 #connection-steps { margin:.6rem 0; padding-left:1.6rem; }
 #connection-steps li { padding:.35rem 0; }
 #connection-steps li div { color:#c1cbd9; font-size:.82rem; }
@@ -90,30 +90,14 @@
 .connection-actions { display:flex; flex-wrap:wrap; gap:0 12px; }
 .connection-actions .text-link { padding:.5rem 0; border:0; background:none; color:var(--ink); font:inherit; cursor:pointer; }
 [data-mode=connections] .map-star.highlight:not(.self) { z-index:3; }
-[data-mode=connections] .map-star.highlight .star-portrait { outline:2px solid #ffdfa5; }
 .sky-fallback { z-index:2; margin:auto; }
 /* The search sheet floats over the same canvas at every screen size. */
 .cosmos .people-layout { position:relative; min-height:0; }
 .cosmos .people-layout:has(.map-search:not([hidden])) { grid-template-columns:minmax(0,1fr); grid-template-rows:1fr; }
 .cosmos .map-search { position:absolute; z-index:8; top:calc(var(--map-header-height) + 8px); right:12px; width:min(390px,calc(100% - 24px)); margin:0; background:#141820f5; }
 .cosmos .search-scroll { max-height:calc(100dvh - var(--map-header-height) - 24px); }
-.map-mode-options { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:16px; }
-.map-mode-options button { color:#c2ccda; background:#ffffff08; border:1px solid #ffffff20; border-radius:20px; padding:9px 12px; font:inherit; font-size:.84rem; cursor:pointer; }
-.map-mode-options button[aria-pressed=true] { color:#11151d; background:#e2ebf9; border-color:#e2ebf9; }
-.map-mode-settings { font-size:.85rem; }
-.map-mode-settings [hidden] { display:none; }
-.map-mode-settings label { display:block; }
-.map-mode-settings select { margin:5px 0 12px; }
-#skill-status { color:#bdcfe7; margin-bottom:8px; }
-#opportunity-hint { display:flex; gap:7px 12px; flex-wrap:wrap; margin-bottom:12px; }
-#opportunity-hint[hidden] { display:none; }
-.seeking-symbol { color:#93e5c4; }.opening-symbol { color:#ffdc94; }
-#connections-hint { margin:0 0 14px; color:#cbd6e4; }
-#retry-index { color:#d5e5ff; background:none; border:0; padding:6px 0; font:inherit; }
 .galaxy-navigation { display:block; margin-top:16px; color:#bac9db; font-size:.8rem; }
 .galaxy-navigation select { margin-top:5px; }
-.close-map-panel { width:100%; margin-top:14px; }
-.map-search:is([data-mode=projects],[data-mode=opportunities],[data-mode=connections]) :is(#map-filters,#catalog-results) { display:none; }
 .active-map-mode { position:absolute; right:4.5%; top:calc(var(--map-header-height) + 8px); max-width:48%; padding:6px 8px 6px 12px; border-radius:18px; z-index:4; display:flex; align-items:center; gap:7px; background:#141820df; font-size:.82rem; }
 #active-mode-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #reset-map-mode { flex:none; width:32px; height:32px; border:0; border-radius:50%; background:#ffffff10; color:#d9e5f6; font-size:1.15rem; cursor:pointer; }
@@ -122,7 +106,6 @@
   .sky-bottom { gap:3px; padding:.8rem; }
   .galaxy-label { font-size:.76rem; padding:4px 7px; }
   .sky-status { max-width:100%; }
-  .map-star:not(.self):not(:focus-visible):not([aria-expanded=true]) .star-name { display:none; }
   .cosmos .map-search { position:fixed; inset:auto 0 0; width:100%; max-height:72dvh; border-radius:24px 24px 0 0; animation:search-sheet-in .2s ease-out; }
   .cosmos .search-scroll { max-height:72dvh; padding:14px 18px max(16px,env(safe-area-inset-bottom)); }
   .cosmos .search-heading { position:sticky; top:-14px; z-index:2; background:#141820; padding:12px 0 6px; margin-bottom:8px; }
