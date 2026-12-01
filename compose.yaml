@@ -11,15 +11,43 @@ x-app: &app
   environment:
     DJANGO_ENV: production
     CLUB_DEMO: "0"
+    CLUB_DB_ENGINE: postgresql
+    CLUB_BACKUP_DIR: /backups
+    POSTGRES_PASSWORD: ""
+    PGHOST: db
+    PGPORT: "5432"
+    PGUSER: maikoresha_main
+    PGDATABASE: maikoresha_main
     DJANGO_DB_PATH: /data/db.sqlite3
   volumes:
-    - data:/data
+    - data:/data:ro
     - backups:/backups
 
 services:
+  db:
+    image: postgres:18-trixie
+    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      CLUB_DEMO: "0"
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      PGUSER: maikoresha_main
+      PGDATABASE: maikoresha_main
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./ops/init-postgres.sh:/docker-entrypoint-initdb.d/10-club.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$PGUSER -d $$PGDATABASE"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
   release:
     <<: *app
-    command: ["sh", "-ec", "python manage.py check --deploy && python manage.py migrate --noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "/app/ops/release.sh"]
     restart: "no"
   web:
     <<: *app
@@ -45,3 +73,4 @@ services:
 volumes:
   data:
   backups:
+  pgdata:

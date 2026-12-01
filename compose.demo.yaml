@@ -3,8 +3,15 @@ name: maikoresha-demo
 x-demo: &demo
   CLUB_DEMO: "1"
   DJANGO_DEMO_DB_PATH: /data/demo.sqlite3
+  PGDATABASE: maikoresha_demo
+  PGUSER: maikoresha_demo
 
 services:
+  db:
+    environment:
+      CLUB_DEMO: "1"
+      PGDATABASE: maikoresha_demo
+      PGUSER: maikoresha_demo
   release:
     environment: *demo
   web:

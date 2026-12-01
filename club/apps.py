@@ -3,6 +3,7 @@ from datetime import date
 from django.apps import AppConfig
 from django.conf import settings
 from django.core.checks import Error, Tags, register
+from django.core.exceptions import ImproperlyConfigured
 from django.db.backends.signals import connection_created
 from django.db.models import CharField, TextField, Transform
 
@@ -35,6 +36,11 @@ class WorkMonths:
 
 
 def register_search_functions(sender, connection, **kwargs):
+    if connection.vendor == "postgresql" and settings.PRODUCTION and connection.alias == "default":
+        with connection.cursor() as cur:
+            cur.execute("SELECT current_setting('maikoresha.instance', true)")
+            if cur.fetchone()[0] != ("demo" if settings.DEMO_MODE else "main"):
+                raise ImproperlyConfigured("PostgreSQL database marker maikoresha.instance differs from CLUB_DEMO.")
     if connection.vendor == "sqlite":
         connection.connection.create_function("club_casefold", 1, str.casefold, deterministic=True)
         connection.connection.create_function("club_map_cohort", 4, cohort, deterministic=True)

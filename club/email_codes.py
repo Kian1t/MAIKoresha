@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
@@ -59,6 +59,10 @@ def issue(address, purpose, source, member=None):
     now = timezone.now()
     source = fingerprint("club.mail.source", source)
     with transaction.atomic():
+        # Rate limits span multiple rows and also apply before the first row exists.
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(1280198985, 1)")
         EmailCode.objects.filter(created__lt=now - timedelta(days=1)).delete()
         recent = EmailCode.objects.filter(created__gte=now - timedelta(hours=1))
         by_address = recent.filter(address=address)
@@ -93,7 +97,8 @@ def deliver_next():
     # IMMEDIATE transactions serialize claims in SQLite. Release the database
     # before SMTP I/O. A crashed worker's claim expires automatically.
     with transaction.atomic():
-        job = MailDelivery.objects.select_related("challenge").filter(available_at__lte=now).order_by("available_at").first()
+        job = (MailDelivery.objects.select_for_update(skip_locked=True, of=("self",)).select_related("challenge")
+               .filter(available_at__lte=now).order_by("available_at", "pk").first())
         if not job:
             return False
         challenge = job.challenge

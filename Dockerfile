@@ -1,12 +1,17 @@
-FROM python:3.12-slim
+FROM postgres:18-trixie
+ENTRYPOINT []
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PATH="/opt/venv/bin:${PATH}"
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+    && rm -rf /var/lib/apt/lists/* && python3 -m venv /opt/venv \
+    && pip install --no-cache-dir -r requirements.txt \
     && groupadd --gid 10001 club && useradd --uid 10001 --gid club --no-create-home club \
     && install -d -o club -g club -m 0700 /data /backups
 COPY manage.py .
 COPY config/ config/
+COPY ops/release.sh ops/
 COPY club/ club/
 COPY projects/ projects/
 COPY static/ static/

@@ -3,6 +3,8 @@
 !manage.py
 !config/
 !config/**
+!ops/
+!ops/release.sh
 !club/
 !club/**
 !projects/

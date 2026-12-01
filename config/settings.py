@@ -62,15 +62,28 @@ TEMPLATES = [{
 }]
 main_db = (BASE_DIR / os.getenv("DJANGO_DB_PATH", "db.sqlite3")).resolve()
 demo_db = (BASE_DIR / os.getenv("DJANGO_DEMO_DB_PATH", "demo.sqlite3")).resolve()
-if main_db == demo_db or (main_db.is_file() and demo_db.is_file() and main_db.samefile(demo_db)):
-    raise ImproperlyConfigured("DJANGO_DB_PATH and DJANGO_DEMO_DB_PATH must refer to separate SQLite files.")
-if PRODUCTION and DEMO_MODE and not demo_db.is_file():
-    raise ImproperlyConfigured("Restore the existing demo SQLite backup at DJANGO_DEMO_DB_PATH before startup.")
-DATABASES = {"default": {
-    "ENGINE": "django.db.backends.sqlite3",
-    "NAME": demo_db if DEMO_MODE else main_db,
-    "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
-}}
+DB_ENGINE = os.getenv("CLUB_DB_ENGINE", "postgresql" if PRODUCTION else "sqlite")
+if DB_ENGINE == "postgresql":
+    pg_vars = {"NAME": "PGDATABASE", "USER": "PGUSER", "PASSWORD": "PGPASSWORD", "HOST": "PGHOST", "PORT": "PGPORT"}
+    missing = [key for key in pg_vars.values() if not os.getenv(key)]
+    if missing:
+        raise ImproperlyConfigured("PostgreSQL requires: " + ", ".join(missing))
+    if not os.environ["PGPORT"].isascii() or not os.environ["PGPORT"].isdecimal() or not 1 <= int(os.environ["PGPORT"]) <= 65535:
+        raise ImproperlyConfigured("PGPORT must be a TCP port from 1 to 65535.")
+    DATABASES = {"default": {"ENGINE": "django.db.backends.postgresql", **{
+        field: os.environ[key] for field, key in pg_vars.items()
+    }}}
+elif DB_ENGINE == "sqlite":
+    if main_db == demo_db or (main_db.is_file() and demo_db.is_file() and main_db.samefile(demo_db)):
+        raise ImproperlyConfigured("DJANGO_DB_PATH and DJANGO_DEMO_DB_PATH must refer to separate SQLite files.")
+    if PRODUCTION and DEMO_MODE and not demo_db.is_file():
+        raise ImproperlyConfigured("Restore the existing demo SQLite backup at DJANGO_DEMO_DB_PATH before startup.")
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.sqlite3", "NAME": demo_db if DEMO_MODE else main_db,
+        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
+    }}
+else:
+    raise ImproperlyConfigured("CLUB_DB_ENGINE must be sqlite or postgresql.")
 LOGIN_URL = "login"
 CLUB_PUBLIC_URL = os.getenv("CLUB_PUBLIC_URL", "").rstrip("/")
 LOGIN_REDIRECT_URL = "home"

@@ -93,7 +93,7 @@ def detail(request, member, pk):
 @require_POST
 def add_member(request, member, pk):
     with transaction.atomic():
-        project = get_object_or_404(published_projects().select_for_update(), pk=pk, owner__member=member)
+        project = get_object_or_404(published_projects().select_for_update(of=("self",)), pk=pk, owner__member=member)
         form = TeamMemberForm(project, request.POST)
         if form.is_valid():
             _, created = Contribution.objects.get_or_create(project=project, profile=form.cleaned_data["profile"],

@@ -14,7 +14,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
-            close_old_connections()
+            if not options["once"]:
+                close_old_connections()
             if not deliver_next():
                 if options["once"]:
                     return
