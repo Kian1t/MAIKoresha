@@ -39,6 +39,11 @@ class ProjectsTests(TestCase):
         following = self.client.get(url + "?" + first.context["next_query"], HTTP_X_REQUESTED_WITH="XMLHttpRequest")
         self.assertEqual(following.context["projects"], projects[::-1][PAGE_SIZE:])
         self.assertNotContains(following, "data-more-projects")
+        # BigAutoField can also issue 19-digit cursors.
+        high_id = 10 ** 18
+        Project.objects.create(pk=high_id, owner=self.owner, title="Карта")
+        before_high = self.client.get(url, {"q": "КАрТа", "before": high_id})
+        self.assertNotIn(high_id, [p.pk for p in before_high.context["projects"]])
 
     def test_owner_loads_team_choices_when_opened(self):
         project = Project.objects.create(owner=self.owner, title="Team")

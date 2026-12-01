@@ -45,7 +45,7 @@ def gallery_search(projects, params, *, include_choices=True):
 
     count = projects.count()
     before = params.get("before", "")
-    if before.isascii() and before.isdecimal() and len(before) <= 18:
+    if before.isascii() and before.isdecimal() and len(before) <= 19:
         projects = projects.filter(pk__lt=int(before))
     page = list(projects.order_by("-pk")[:PAGE_SIZE + 1])
     next_query = ""
