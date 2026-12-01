@@ -21,7 +21,7 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
   const edit = document.getElementById("connection-profile");
   const highlighted = new Set(), routes = new Map(), steps = new Map();
   let edges = [], path = [], request, origin, selectedPerson, selectedRoute;
-  let resultMessage = "", loading = false, prefix, refreshTimer;
+  let resultMessage = "", loading = false, prefix, refreshTimer, previousQuery;
 
   function message(text) {
     status.textContent = text;
@@ -300,8 +300,12 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
       panel.hidden = !active;
       if (active) {
         origin = own?.person.id;
-        refreshTimer = setTimeout(refresh, 160);
-      }
+        const query = document.querySelector("#map-filters [name=q]").value;
+        const typing = previousQuery !== undefined && query !== previousQuery;
+        previousQuery = query;
+        if (typing) refreshTimer = setTimeout(refresh, 160);
+        else refresh();
+      } else previousQuery = undefined;
     }
   };
 }

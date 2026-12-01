@@ -45,7 +45,7 @@ def project_teams(frontier, expanded):
     for pk, person in credits.order_by().values_list("project_id", "profile_id"):
         teams[pk].add(person)
     expanded.update(teams)
-    return teams.values()
+    return teams
 
 
 def study_groups(frontier, expanded):
@@ -56,7 +56,29 @@ def study_groups(frontier, expanded):
     for code, person in profiles.filter(study_group__in=codes).values_list("study_group", "pk"):
         groups[code].add(person)
     expanded.update(codes)
-    return groups.values()
+    return groups
+
+
+class Neighbourhood:
+    """Reuse complete project teams or groups across searches in a single via request."""
+
+    def __init__(self, load):
+        self.load = load
+        self.loaded_people = set()
+        self.loaded_buckets = set()
+        self.by_person = defaultdict(dict)
+
+    def __call__(self, frontier, expanded):
+        missing = frontier - self.loaded_people
+        if missing:
+            for key, members in self.load(missing, self.loaded_buckets).items():
+                for pk in members:
+                    self.by_person[pk][key] = members
+            self.loaded_people.update(missing)
+        buckets = {key: members for pk in frontier for key, members in self.by_person[pk].items()
+                   if key not in expanded}
+        expanded.update(buckets)
+        return buckets
 
 
 class PathTree(dict):
@@ -145,22 +167,27 @@ class RouteList(list):
         super().__init__(families[target].best for target in sorted(families))
 
 
-def shortest_paths(origin, kind, limit, blocked=()):
+def shortest_paths(origin, kind, limit, blocked=(), *, target=None, teams=project_teams, groups=study_groups):
     # Integer-weight Dijkstra. Finalize a whole cost layer before expanding its
     # teams/groups. One bucket expansion replaces all pairwise edges of a clique.
     paths = PathTree(origin)  # cost, negative project count, path
     settled = set(blocked)
     projects_seen, groups_seen = set(), set()
-    for cost in range(limit + 1):
+    for cost in range(limit):
+        if target in paths:
+            # Finish every cheaper layer: it may supply another equal-cost parent.
+            limit = min(limit, paths[target][0])
+            if cost >= limit:
+                break
         frontier = {pk for pk, rank in paths.items() if rank[0] == cost and pk not in settled}
         if not frontier:
             continue
         settled.update(frontier)
         buckets = []
         if kind != "groups" and cost + 1 <= limit:
-            buckets.extend((team, 1) for team in project_teams(frontier, projects_seen))
+            buckets.extend((team, 1) for team in teams(frontier, projects_seen).values())
         if kind != "projects" and cost + 2 <= limit:
-            buckets.extend((group, 2) for group in study_groups(frontier, groups_seen))
+            buckets.extend((group, 2) for group in groups(frontier, groups_seen).values())
         for members, weight in buckets:
             parents = members & frontier
             parent = min((pk for pk in members if pk in frontier), key=paths.__getitem__)
@@ -179,7 +206,8 @@ def shortest_paths(origin, kind, limit, blocked=()):
 
 
 def find_connections(origin, kind, distance, mode="from", person=None):
-    paths = shortest_paths(origin, kind, distance)
+    loaders = {"teams": Neighbourhood(project_teams), "groups": Neighbourhood(study_groups)} if mode == "via" else {}
+    paths = shortest_paths(origin, kind, distance, target=person if mode != "from" else None, **loaders)
     prefix_route = None
     if mode == "to":
         return RouteList({person: RouteFamily(paths, person)} if person in paths else {}), "", None
@@ -188,17 +216,24 @@ def find_connections(origin, kind, distance, mode="from", person=None):
             return RouteList({}), "mediator_unreachable", None
         prefix_route = paths[person]
         families = {}
+        if prefix_route[0] == distance:
+            return RouteList({}), "", prefix_route
+        nearer = {origin, person}
         for prefix in paths.variants(person):
-            onward = shortest_paths(person, kind, distance - prefix[0], blocked=prefix[2][:-1])
-            for pk in onward:
-                if pk in {origin, person}:
+            onward = shortest_paths(person, kind, distance - prefix[0], blocked=prefix[2][:-1], **loaders)
+            for pk, rank in onward.items():
+                if pk in nearer:
                     continue
-                family = RouteFamily(onward, pk, prefix)
-                if pk not in families or family.best[0] < families[pk].best[0]:
-                    families[pk] = family
-                elif family.best[0] == families[pk].best[0]:
-                    families[pk].parts.extend(family.parts)
-        return RouteList({pk: family for pk, family in families.items() if family.best[0] == distance}), "", prefix_route
+                # The circle contains exact-distance targets. One shorter legal
+                # continuation rules out this target for all remaining prefixes.
+                if prefix[0] + rank[0] < distance:
+                    nearer.add(pk)
+                    families.pop(pk, None)
+                elif pk in families:
+                    families[pk].parts.append((onward, pk, prefix))
+                else:
+                    families[pk] = RouteFamily(onward, pk, prefix)
+        return RouteList(families), "", prefix_route
     return RouteList({pk: RouteFamily(paths, pk) for pk in paths if pk != origin and paths[pk][0] == distance}), "", None
 
 

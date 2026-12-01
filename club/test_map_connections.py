@@ -253,3 +253,34 @@ class MapConnectionTests(TestCase):
         for route in variants:
             self.assertIn(mediator.pk, route["people"])
             self.assertEqual(len(route["people"]), len(set(route["people"])))
+
+    def test_via_reuses_teams_but_respects_each_blocked_prefix_and_team_changes(self):
+        second = self.person("Второй путь")
+        mediator = self.person("Посредник")
+        self.team(self.me, "Второе начало", second)
+        first_leg = self.team(self.author, "Первая ветвь", mediator)
+        self.team(second, "Вторая ветвь", mediator)
+        query = {"mode": "via", "person": mediator.pk, "type": "projects", "distance": 3}
+        data = self.graph(**query)
+        by_target = {r["target"]: r["people"] for r in data["routes"]}
+        self.assertEqual(by_target[self.author.pk], [self.me.pk, second.pk, mediator.pk, self.author.pk])
+        self.assertEqual(by_target[second.pk], [self.me.pk, self.author.pk, mediator.pk, second.pk])
+        first_leg.contributions.filter(profile=mediator).delete()
+        self.assertFalse(self.graph(**query)["routes"])
+
+    def test_shorter_continuation_via_another_prefix_excludes_target_from_outer_circle(self):
+        second = self.person("Вторая ветвь")
+        mediator = self.person("Посредник")
+        first_hop = self.person("Дальняя ветвь")
+        second_hop = self.person("Второй шаг")
+        target = self.person("Цель")
+        self.team(self.me, "Второе начало", second)
+        self.team(self.author, "Первая к посреднику", mediator)
+        self.team(second, "Вторая к посреднику", mediator)
+        self.team(self.author, "Короткое продолжение", target)
+        self.team(mediator, "Первый шаг", first_hop)
+        self.team(first_hop, "Второй шаг", second_hop)
+        self.team(second_hop, "Третий шаг", target)
+        params = {"mode": "via", "person": mediator.pk, "type": "projects"}
+        self.assertIn(target.pk, self.targets(self.graph(**params, distance=4)))
+        self.assertNotIn(target.pk, self.targets(self.graph(**params, distance=5)))
