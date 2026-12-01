@@ -10,7 +10,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from .models import EmailCode, MailDelivery, Membership, PilotInvitation, VerifiedEmail
+from .models import EmailCode, MailDelivery, Membership, VerifiedEmail
 
 
 LIFETIME = timedelta(minutes=10)
@@ -24,10 +24,6 @@ class CodeError(Exception):
 
 def institution_email(address):
     return address.rpartition("@")[2] == settings.MAI_EMAIL_DOMAIN
-
-
-def admitted(address):
-    return institution_email(address) and PilotInvitation.objects.filter(email=address).exists()
 
 
 def fingerprint(key, value):
@@ -72,7 +68,7 @@ def issue(address, purpose, source, member=None):
         identity = VerifiedEmail.objects.select_related("member__user").filter(address=address).first()
         if purpose == "login":
             member = identity.member if identity else None
-            deliver = (member.is_active and member.user.is_active) if member else admitted(address)
+            deliver = (member.is_active and member.user.is_active) if member else institution_email(address)
         else:
             deliver = not institution_email(address) and (identity is None or identity.member_id == member.pk)
             EmailCode.objects.filter(member=member, purpose="backup").update(digest="")
@@ -149,12 +145,11 @@ def consume(challenge_id, purpose, code, member=None):
         challenge.save(update_fields=["digest"])
         identity = VerifiedEmail.objects.filter(address=challenge.address).first()
         if purpose == "login" and challenge.member_id is None:
-            if identity or not admitted(challenge.address):
+            if identity or not institution_email(challenge.address):
                 return None
             user = get_user_model().objects.create_user(username=uuid.uuid4().hex, email=challenge.address)
             member = Membership.objects.create(user=user, is_active=True)
             VerifiedEmail.objects.create(member=member, kind="mai", address=challenge.address)
-            PilotInvitation.objects.filter(email=challenge.address).delete()
             return user
         active = Membership.objects.select_related("user").filter(
             pk=challenge.member_id, is_active=True, user__is_active=True,

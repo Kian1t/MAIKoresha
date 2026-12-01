@@ -12,6 +12,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from .email_codes import code_digest
 from .models import EmailCode, LinkedAccount, Membership, PilotInvitation, Profile, Project, Skill, VerifiedEmail
 
 
@@ -19,11 +20,10 @@ def latest_code():
     return re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", QUEUE_EMAIL=False)
 class AccountTests(TestCase):
     def setUp(self):
-        self.mai = "pilot@mai.education"
-        PilotInvitation.objects.create(email=self.mai)
+        self.mai = "student@mai.education"
 
     def start(self, address):
         return self.client.post(reverse("login"), {"email": address})
@@ -143,25 +143,52 @@ class AccountTests(TestCase):
         other.post(reverse("login_code"), {"code": code})
         self.assertNotIn("_auth_user_id", other.session)
 
-    def test_uninvited_address_and_revoked_invitation(self):
-        self.start("outsider@mai.education")
-        self.assertEqual(len(mail.outbox), 0)
-        self.start(self.mai)
-        PilotInvitation.objects.all().delete()
-        self.finish(latest_code())
+    def test_mai_registration_without_invitation_requires_correct_code(self):
+        self.assertNotContains(self.client.get(reverse("login")), "из приглашения")
+        self.assertFalse(PilotInvitation.objects.exists())
+        self.assertRedirects(self.start(self.mai.upper()), reverse("login_code"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.mai])
+        code = latest_code()
+        self.assertContains(self.finish(f"{(int(code) + 1) % 1000000:06d}"), "Код неверен")
+        self.assertFalse(get_user_model().objects.exists())
         self.assertFalse(Membership.objects.exists())
+        self.assertFalse(VerifiedEmail.objects.exists())
+        self.assertRedirects(self.finish(code), reverse("home"))
+        member = Membership.objects.get(is_active=True)
+        self.assertTrue(member.emails.filter(kind="mai", address=self.mai).exists())
+        self.assertEqual(int(self.client.session["_auth_user_id"]), member.user_id)
+
+    def test_new_email_outside_mai_cannot_register_at_either_step(self):
+        for address in ("outside@example.org", "outside@sub.mai.education"):
+            with self.subTest(address=address):
+                self.assertRedirects(self.start(address), reverse("login_code"))
+                self.assertEqual(len(mail.outbox), 0)
+                challenge = EmailCode.objects.get(address=address)
+                self.assertEqual(challenge.digest, "")
+                # Exercise the domain check even if a challenge already has a valid digest.
+                code = "123456"
+                challenge.digest = code_digest(challenge, code)
+                challenge.save(update_fields=["digest"])
+                self.assertContains(self.finish(code), "Код неверен")
+        self.assertFalse(get_user_model().objects.exists())
 
     def test_blocked_membership_cannot_use_either_email(self):
         member = self.enroll()
         self.link_backup("backup@example.org")
+        pending = Client()
+        pending.post(reverse("login"), {"email": "backup@example.org"})
+        pending_code = latest_code()
         member.is_active = False
         member.save()
+        self.assertContains(pending.post(reverse("login_code"), {"code": pending_code}), "Код неверен")
+        self.assertNotIn("_auth_user_id", pending.session)
         self.assertEqual(self.client.get(reverse("account")).status_code, 403)
         self.client.logout()
         EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
         self.start(self.mai)
         self.start("backup@example.org")
-        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(len(mail.outbox), 3)
 
     def test_personal_email_conflict_and_school_address_rejected(self):
         member = self.enroll()

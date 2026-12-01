@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from projects.models import TeamOpening
 from .email_codes import LIFETIME, deliver_next
-from .models import EmailCode, MailDelivery, Membership, PilotInvitation, Profile, Project
+from .models import EmailCode, MailDelivery, Membership, Profile, Project
 from .galaxies import BATCH
 
 
@@ -22,15 +22,13 @@ from .galaxies import BATCH
 class MailWorkerTests(TestCase):
     address = "worker@mai.education"
 
-    def setUp(self):
-        PilotInvitation.objects.create(email=self.address)
-
     def request_code(self):
         return self.client.post(reverse("login"), {"email": self.address})
 
     def test_retry_after_timeout_and_login_in_requesting_session(self):
         with patch("club.email_codes.send_mail", side_effect=TimeoutError) as send:
             self.assertRedirects(self.request_code(), reverse("login_code"))
+            self.assertFalse(Membership.objects.exists())
             send.assert_not_called()
             self.assertTrue(deliver_next())
             self.assertFalse(deliver_next())
