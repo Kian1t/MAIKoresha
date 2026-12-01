@@ -22,16 +22,19 @@ AVAILABILITY = [
 ]
 
 
-def published_profiles():
+def published_profiles(*, include_credits=True):
     credits = Contribution.objects.filter(project__owner__member__is_active=True, project__owner__member__user__is_active=True)
-    return Profile.objects.filter(member__is_active=True, member__user__is_active=True).annotate(
+    people = Profile.objects.filter(member__is_active=True, member__user__is_active=True).annotate(
         in_project=Exists(Project.objects.filter(owner_id=OuterRef("pk"))) | Exists(credits.filter(profile_id=OuterRef("pk"))),
     ).select_related("member").prefetch_related(
         Prefetch("member__linked_accounts", queryset=LinkedAccount.objects.only("member_id", "provider", "url").annotate(
             photo_value=KT("details__photo"),
         )),
-        "skills", Prefetch("contributions", queryset=credits.select_related("project")),
+        "skills",
     )
+    if include_credits:
+        people = people.prefetch_related(Prefetch("contributions", queryset=credits))
+    return people
 
 
 PAGE_SIZE = 36
@@ -59,7 +62,7 @@ def filter_experience(people, level, today):
     return people if maximum is None else people.filter(months__lte=maximum)
 
 
-def search_context(params, *, include_matches=True, member=None, apply_lens=True):
+def search_context(params, *, include_matches=True, member=None, apply_lens=True, include_choices=True, include_credits=False):
     selected = set(filter(None, params.getlist("skill")))
     query = params.get("q", "").strip()[:150]
     query_group = parse_group(query)
@@ -77,9 +80,12 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
     institutes, programs, admissions = set(), {}, set()
     year = params.get("year", "")
     groups = {}
-    people = published_profiles()
+    people = published_profiles(include_credits=include_credits)
     eligible_groups = []
-    for raw in people.order_by().values_list("study_group", flat=True).distinct():
+    raw_groups = ()
+    if include_choices or group or institute or program or admission:
+        raw_groups = people.order_by().values_list("study_group", flat=True).distinct()
+    for raw in raw_groups:
         info = parse_group(raw)
         name = info.code if info else " ".join(raw.split())
         if info:
@@ -115,8 +121,8 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
         else:
             people = people.none()
     if selected:
-        membership = Profile.skills.through.objects.filter(profile_id=OuterRef("pk"), skill__slug__in=selected)
-        people = people.filter(Exists(membership.values("profile_id").annotate(n=Count("pk")).filter(n=len(selected))))
+        membership = Profile.skills.through.objects.filter(skill__slug__in=selected).values("profile_id")
+        people = people.filter(pk__in=membership.annotate(n=Count("pk")).filter(n=len(selected)).values("profile_id"))
     today = timezone.localdate()
     if level in EXPERIENCE:
         people = filter_experience(people, level, today)
@@ -133,7 +139,18 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
         from .map_connections import browse_connections
         routes, _, _ = browse_connections(params, member)
         people = people.filter(pk__in=[path[-1] for _, _, path in routes])
-    page = Paginator(people.prefetch_related("jobs"), PAGE_SIZE).get_page(params.get("batch")) if include_matches else None
+    page = None
+    if include_matches:
+        rows = people.prefetch_related("jobs")
+        batch = params.get("batch")
+        if batch in (None, "1"):
+            first = list(rows[:PAGE_SIZE])
+            # A short first page already tells us the exact count, without repeating the search.
+            paginator = Paginator(first if len(first) < PAGE_SIZE else rows, PAGE_SIZE)
+            page = paginator.page(1)
+            page.object_list = first
+        else:
+            page = Paginator(rows, PAGE_SIZE).get_page(batch)
     matches = []
     for person in page or ():
         jobs = list(person.jobs.all())

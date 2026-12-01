@@ -79,5 +79,5 @@
   .directory-page .search-heading { position:sticky; top:-14px; z-index:2; background:#141820; padding:12px 0 6px; margin-bottom:8px; }
 }
 #retry-people[hidden] { display:none; }
-#retry-people { align-self:center; margin:1rem auto; }
+#retry-people { position:fixed; z-index:9; inset-inline:0; bottom:max(1rem,env(safe-area-inset-bottom)); width:max-content; max-width:calc(100% - 2rem); margin:0 auto; background:#242831; }
 .sky-bottom { flex-wrap:wrap; }

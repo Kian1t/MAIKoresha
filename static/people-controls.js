@@ -41,9 +41,11 @@ const clubBrowse = (() => {
     retry.hidden = true;
     if (lens.value === "projects" || ["recruiting", "either"].includes(availability)) loadProjects();
   }
-  function changed() {
+  function changed(event) {
     controls();
-    document.dispatchEvent(new CustomEvent("browse:change", {detail: {params: params().toString()}}));
+    document.dispatchEvent(new CustomEvent("browse:change", {
+      detail: {params: params().toString(), typing: event?.type === "input"}
+    }));
   }
   function setLens(value, projectId) {
     lens.value = value;
@@ -81,7 +83,7 @@ const clubBrowse = (() => {
     if (button) setLens(button.dataset.mode);
   });
   panel.addEventListener("change", event => {
-    if (event.target.form === form) changed();
+    if (event.target.form === form && event.target !== form.elements.q) changed();
   });
   form.elements.q.addEventListener("input", changed);
   query.addEventListener("input", () => {

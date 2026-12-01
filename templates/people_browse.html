@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
 {% block head %}
-<link rel="stylesheet" href="{% static 'people.css' %}?v=all-shortest-paths-2">
-<script defer src="{% static 'people-controls.js' %}?v=1"></script>
+<link rel="stylesheet" href="{% static 'people.css' %}?v=retry-button">
+<script defer src="{% static 'people-controls.js' %}?v=committed-filters"></script>
 {% block people_assets %}{% endblock %}
-<script defer src="{% static 'people-search.js' %}?v=collapsed-catalog"></script>
+<script defer src="{% static 'people-search.js' %}?v=committed-filters"></script>
 {% endblock %}
 {% block content %}
 <div class="people-layout">

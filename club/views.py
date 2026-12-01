@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Q
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -14,7 +15,7 @@ from django.views.decorators.vary import vary_on_headers
 
 from projects.covers import request_repository_cover
 from projects.forms import OpeningFormSet
-from projects.models import ProjectCover
+from projects.models import ProjectCover, TeamOpening
 from projects.recruitment import attach_project_cards, published_projects
 
 from . import galaxies
@@ -42,7 +43,9 @@ def member_only(view=None, *, image=False):
 
 
 def people_view_context(request, member, view, open_search=False, *, include_matches=True):
-    context = search_context(request.GET, include_matches=include_matches, member=member)
+    fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    context = search_context(request.GET, include_matches=include_matches, member=member,
+                             include_choices=not fragment, include_credits=view == "directory")
     filters = request.GET.copy()
     filters.pop("search", None)
     filters.pop("page", None)
@@ -114,7 +117,7 @@ def map_connections(request, member):
             return JsonResponse({}, status=404)
     routes, reason, prefix = find_connections(origin, kind, distance, mode, person)
     families = routes.families
-    basic = search_context(request.GET, include_matches=False, apply_lens=False)
+    basic = search_context(request.GET, include_matches=False, apply_lens=False, include_choices=False)
     if basic["filtered"]:
         matching = set(basic["people_queryset"].filter(pk__in=[path[-1] for _, _, path in routes]).values_list("pk", flat=True))
         routes = [route for route in routes if route[2][-1] in matching]
@@ -172,11 +175,16 @@ def directory(request, member, open_search=False):
 
 @member_only
 def person(request, member, pk):
-    profile = get_object_or_404(published_profiles(), pk=pk)
-    attach_project_cards([profile], member)
+    people = published_profiles()
+    if settings.DEMO_MODE:
+        people = people.annotate(demo_username=F("member__user__username"))
+    profile = get_object_or_404(people, pk=pk)
     credits = {credit.project_id: credit for credit in profile.contributions.all()}
-    works = [(project, credits.get(project.pk)) for project in profile.preview_projects]
-    demo_profile = settings.DEMO_MODE and profile.member.user.username.startswith("demo-")
+    projects = published_projects().filter(Q(owner=profile) | Q(pk__in=credits)).alias(
+        recruiting=Exists(TeamOpening.objects.filter(project_id=OuterRef("pk"), closed=False))
+    ).order_by("-recruiting", "-pk").values("pk", "title", "description", "result_url")
+    works = [(project, credits.get(project["pk"])) for project in projects]
+    demo_profile = settings.DEMO_MODE and profile.demo_username.startswith("demo-")
     return render(request, "person.html", {"profile": profile, "works": works, "demo_profile": demo_profile})
 
 

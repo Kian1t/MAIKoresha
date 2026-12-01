@@ -19,7 +19,7 @@ def skill_key(name):
 
 @member_only
 def map_results(request, member):
-    return render(request, "map_results.html", search_context(request.GET, member=member))
+    return render(request, "map_results.html", search_context(request.GET, member=member, include_choices=False))
 
 
 class JobForm(forms.ModelForm):

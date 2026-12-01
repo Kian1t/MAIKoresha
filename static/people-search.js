@@ -136,7 +136,7 @@
     syncNavigation(params);
     timer = setTimeout(() => refresh(params), delay);
   }
-  document.addEventListener("browse:change", () => schedule(160));
+  document.addEventListener("browse:change", event => schedule(event.detail.typing ? 160 : 0));
   form.addEventListener("submit", event => { event.preventDefault(); schedule(); });
   function clearFilters() {
     clubBrowse.reset();
