@@ -74,7 +74,7 @@ def visit(browser, base, data, cpu):
         result[name + "/long-tasks-ms"] = round(busy)
 
     def photo(name):
-        image = page.locator(".project-cover img")
+        image = page.locator(".project-sheet > .project-cover img")
         image.scroll_into_view_if_needed()
         result[name] = round(image.evaluate("""async el => {
           await el.decode();

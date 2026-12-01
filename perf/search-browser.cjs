@@ -3,6 +3,12 @@ const {launch, context, login, origin} = require("./browser.cjs");
 const repeats = Number(process.env.PERF_REPEATS || 5);
 const email = process.env.PERF_EMAIL || "demo-misha@mai.education";
 const rows = new Map();
+const sessions = new WeakMap();
+
+async function taskTime(page) {
+  const {metrics} = await sessions.get(page).send("Performance.getMetrics");
+  return metrics.find(m => m.name === "TaskDuration").value * 1000;
+}
 
 function record(name, row) {
   if (!rows.has(name)) rows.set(name, []);
@@ -12,12 +18,16 @@ function record(name, row) {
 async function navigate(page, path, selector) {
   await page.goto(origin + path, {waitUntil: "domcontentloaded"});
   await page.locator(selector).first().waitFor({state: "attached"});
-  return page.evaluate(async () => {
+  const row = await page.evaluate(async () => {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const nav = performance.getEntriesByType("navigation")[0];
-    return {visibleMs: performance.now(), responseMs: nav.responseEnd - nav.requestStart,
+    const now = performance.now();
+    return {visibleMs: now, renderMs: now - nav.responseEnd, responseMs: nav.responseEnd - nav.requestStart,
       htmlBytes: nav.decodedBodySize};
   });
+  // Chromium restarts the document's task counter on navigation.
+  row.mainThreadMs = await taskTime(page);
+  return row;
 }
 
 async function search(page, scenario, act, empty = false) {
@@ -27,7 +37,8 @@ async function search(page, scenario, act, empty = false) {
     const mark = () => { window.perfFilterStart = performance.now(); };
     form.addEventListener("input", mark, true);
     form.addEventListener("change", mark, true);
-    window.perfFirstResult = new Promise(resolve => {
+    window.perfFirstResult = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(Error("The filter did not produce a first batch")), 15000);
       function result(event) {
         if (!event.detail.first || window.perfFilterStart === undefined) return;
         form.removeEventListener("input", mark, true);
@@ -38,15 +49,20 @@ async function search(page, scenario, act, empty = false) {
         requestAnimationFrame(() => requestAnimationFrame(() => {
           const req = performance.getEntriesByType("resource").filter(entry =>
             entry.startTime >= start && new URL(entry.name).searchParams.get("batch") === "1").pop();
-          resolve({visibleMs: performance.now() - start, responseMs: req.responseEnd - req.requestStart,
+          clearTimeout(timeout);
+          if (!req) return reject(Error("Missing first-batch resource timing"));
+          const now = performance.now();
+          resolve({visibleMs: now - start, renderMs: now - req.responseEnd, responseMs: req.responseEnd - req.requestStart,
             htmlBytes: req.decodedBodySize, matches: Number(event.detail.total)});
         }));
       }
       document.addEventListener("map:matches", result);
     });
   });
+  const before = await taskTime(page);
   await act();
   const row = await page.evaluate(() => window.perfFirstResult);
+  row.mainThreadMs = (await taskTime(page)) - before;
   if ((row.matches === 0) !== empty) throw Error("Unexpected match count for " + scenario);
   if (!await page.locator("#catalog-results li").first().isVisible()) throw Error("Catalog row is hidden");
   record(scenario, row);
@@ -110,6 +126,15 @@ async function main() {
       const ctx = await context(browser, auth);
       try {
         const page = await ctx.newPage();
+        await page.addInitScript(() => performance.setResourceTimingBufferSize(4000));
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send("Performance.enable");
+        sessions.set(page, cdp);
+        if (process.env.PERF_DETAIL_ONLY === "1") {
+          for (const pass of ["first", "repeat"]) record("project_" + pass,
+            await navigate(page, "/projects/" + process.env.PERF_PROJECT + "/", ".project-sheet h1"));
+          continue;
+        }
         await page.goto(origin + "/?search=1", {waitUntil: "domcontentloaded"});
         const catalog = page.locator("#catalog-results details");
         await catalog.locator("summary").click();
@@ -130,7 +155,7 @@ async function main() {
         ]) {
           for (const pass of ["first", "repeat"]) record(label + "_" + pass, await navigate(page, path, selector));
         }
-        if (i === repeats - 1) {
+        if (i === repeats - 1 && !process.env.PERF_TIMINGS_ONLY) {
           await page.goto(origin + "/?search=1");
           await page.locator("#catalog-results summary").click();
           await checkFailuresAndPagination(page);

@@ -185,4 +185,7 @@ if __name__ == "__main__":
                     if i:
                         values.append(row)
             output[case] = {key: round(statistics.median(v[key] for v in values), 2) for key in values[0]}
+            if len(values) >= 4:
+                q1, _, q3 = statistics.quantiles((v["ms"] for v in values), method="inclusive")
+                output[case]["request_q1_q3_ms"] = [round(q1, 2), round(q3, 2)]
     print(json.dumps(output, indent=2))
