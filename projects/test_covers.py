@@ -25,12 +25,14 @@ class CoverTests(TestCase):
                        "repository_url": "https://github.com/example/project"}
 
     @patch("projects.covers.download")
-    def test_fetch_on_save_cache_across_projects_and_manual_override(self, fetch):
+    def test_fetch_on_image_request_cache_across_projects_and_manual_override(self, fetch):
         fetch.side_effect = [b'<meta property="og:image" content="https://repository-images.githubusercontent.com/1/banner">',
                              self.png]
         self.client.post(reverse("projects:new"), self.fields)
         project = Project.objects.get()
         repo_cover = project.cover_url
+        self.assertContains(self.client.get(reverse("projects:detail", args=[project.pk])), repo_cover)
+        fetch.assert_not_called()
         result = self.client.get(repo_cover)
         self.assertEqual(result.status_code, 200)
         self.assertEqual(Image.open(BytesIO(result.content)).size, (640, 320))
@@ -55,6 +57,7 @@ class CoverTests(TestCase):
             fetch.side_effect = HTTPError(repository, status, "", {}, None)
             self.client.post(reverse("projects:new"), {**self.fields, "repository_url": repository})
             project = Project.objects.get(repository_url=repository)
+            self.assertEqual(self.client.get(project.cover_url).status_code, 404)
             self.assertEqual(project.cover_url, "")
             self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
             self.assertEqual(fetch.call_count, index + 1)
@@ -73,6 +76,8 @@ class CoverTests(TestCase):
             self.png,
         ]
         self.client.post(reverse("projects:refresh_cover", args=[project.pk]))
+        fetch.assert_not_called()
+        self.assertEqual(self.client.get(project.cover_url).status_code, 200)
         self.assertEqual(fetch.call_args.args[0], "https://raw.githubusercontent.com/example/project/HEAD/docs/map.png")
         for _ in range(2):
             response = self.client.get(project.cover_url)
@@ -91,6 +96,7 @@ class CoverTests(TestCase):
             HTTPError("", 404, "", {}, None), self.png,
         ]
         self.client.post(reverse("projects:new"), self.fields)
+        self.assertEqual(self.client.get(Project.objects.get().cover_url).status_code, 200)
         self.assertEqual([call.args[0].rsplit("/HEAD/", 1)[-1] for call in fetch.call_args_list[-2:]],
                          ["docs/cover.png", "screenshots/01.png"])
         self.assertTrue(Project.objects.get().cover_url)
@@ -100,6 +106,7 @@ class CoverTests(TestCase):
         fetch.side_effect = [b'', b'<h2>Screenshots</h2><img src="logo.png">',
                              b'{"tree":[{"type":"blob","mode":"100644","path":"docs/logo.png"}]}']
         self.client.post(reverse("projects:new"), self.fields)
+        self.assertEqual(self.client.get(Project.objects.get().cover_url).status_code, 404)
         self.assertNotContains(self.client.get(reverse("projects:index")), 'class="project-cover"')
         self.assertEqual(fetch.call_count, 3)
 
@@ -111,3 +118,26 @@ class CoverTests(TestCase):
         project = Project.objects.get()
         self.assertEqual(self.client.get(project.cover_url).status_code, 200)
         self.assertEqual(fetch.call_args_list[0].args[0], "https://gitlab.com/api/v4/projects/team%2Flab%2Fmap")
+
+    @patch("projects.covers.download")
+    def test_refresh_revalidates_current_bytes_and_checks_visibility_before_loading(self, fetch):
+        project = Project.objects.create(owner=self.author, title="Проверка", repository_url=self.fields["repository_url"])
+        refresh = reverse("projects:refresh_cover", args=[project.pk])
+        banner = b'<meta property="og:image" content="https://repository-images.githubusercontent.com/1/banner">'
+        other = BytesIO()
+        Image.new("RGB", (400, 200), "red").save(other, "PNG")
+        fetch.side_effect = [banner, self.png, banner, other.getvalue()]
+        self.client.post(refresh)
+        url = project.cover_url
+        first = self.client.get(url)
+        self.client.post(refresh)
+        conditional = {"HTTP_IF_NONE_MATCH": first["ETag"]}
+        self.client.logout()
+        self.assertEqual(self.client.get(url, **conditional).status_code, 302)
+        self.assertEqual(fetch.call_count, 2)
+        self.client.force_login(self.author.member.user)
+        second = self.client.get(url, **conditional)
+        self.assertEqual(second.status_code, 200)
+        self.assertNotEqual(first["ETag"], second["ETag"])
+        self.assertEqual(self.client.get(url, HTTP_IF_NONE_MATCH=second["ETag"]).status_code, 304)
+        self.assertEqual(fetch.call_count, 4)

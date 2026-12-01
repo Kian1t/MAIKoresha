@@ -68,10 +68,12 @@ def download(url, allowed_domains, *, head_only=False, accept=None, timeout=4):
         return data
 
 
-def cached_thumbnail(key, load, *, refresh=False):
+def cached_thumbnail(key, load, *, refresh=False, existing_only=False):
     """Lease a cache miss outside the network request, including across worker processes."""
     now = timezone.now()
     hit = CachedThumbnail.objects.filter(pk=key).first()
+    if existing_only and hit is None:
+        return b""
     if not refresh and hit is not None and (hit.retry_at is None or hit.retry_at > now):
         return bytes(hit.image)
     lease = now + timedelta(seconds=45)

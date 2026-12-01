@@ -9,6 +9,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
 
 from django.core.exceptions import ValidationError
+from django.db.models import Q
+from django.utils import timezone
 
 from club.models import CachedThumbnail
 from club.thumbnails import cached_thumbnail, digest, download, webp
@@ -213,7 +215,7 @@ class GitHubCover:
         return b""
 
 
-def repository_thumbnail(repository, *, refresh=False):
+def repository_thumbnail(repository, *, refresh=False, existing_only=False):
     def load():
         if urlsplit(repository).hostname == "github.com":
             return GitHubCover(repository).load()
@@ -223,13 +225,29 @@ def repository_thumbnail(repository, *, refresh=False):
             return b""
         return webp(BytesIO(download(project["avatar_url"], ["gitlab.com", "gitlab-static.net"])), (640, 320))
 
-    return cached_thumbnail(cover_version(repository), load, refresh=refresh)
+    return cached_thumbnail(cover_version(repository), load, refresh=refresh, existing_only=existing_only)
+
+
+def request_repository_cover(repository, *, refresh=False):
+    """Make the next authorized image request eligible to import this preview."""
+    key = cover_version(repository)
+    now = timezone.now()
+    if refresh:
+        CachedThumbnail.objects.update_or_create(pk=key, defaults={"retry_at": now})
+    else:
+        CachedThumbnail.objects.only("pk").get_or_create(pk=key, defaults={"retry_at": now})
+
+
+def available_repository_covers():
+    # A due row is shown on the page so its lazy image request can start the import.
+    # Permanent misses and transient failures still inside their retry window stay hidden.
+    return CachedThumbnail.objects.filter(~Q(image=b"") | Q(retry_at__lte=timezone.now()))
 
 
 def attach_cached_covers(projects):
     automatic = [project for project in projects if not hasattr(project, "cover") and project.repository]
     keys = {cover_version(project.repository) for project in automatic}
-    available = set(CachedThumbnail.objects.filter(pk__in=keys).exclude(image=b"").values_list("pk", flat=True))
+    available = set(available_repository_covers().filter(pk__in=keys).values_list("pk", flat=True))
     for project in automatic:
         key = cover_version(project.repository)
         project.has_cached_cover = key in available

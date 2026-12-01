@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.vary import vary_on_headers
 
-from projects.covers import repository_thumbnail
+from projects.covers import request_repository_cover
 from projects.forms import OpeningFormSet
 from projects.models import ProjectCover
 from projects.recruitment import attach_project_cards, published_projects
@@ -40,7 +40,7 @@ def member_only(view=None, *, image=False):
         request.club_member = member
         response = view(request, member, *args, **kwargs)
         if image and response.status_code == 200:
-            etag = '"' + kwargs["version"] + '"'
+            etag = response.get("ETag", '"' + kwargs["version"] + '"')
             response["ETag"] = etag
             response["Cache-Control"] = "private, no-cache"
             patch_vary_headers(response, ["Cookie"])
@@ -267,12 +267,12 @@ def edit_project(request, member, pk=None):
                 openings.instance = saved
                 openings.save()
             Contribution.objects.update_or_create(project=saved, profile=profile, defaults={"text": form.cleaned_data["contribution"]})
-        # ModelForm mutates its instance, so recompute the repository after saving.
-        saved.__dict__.pop("repository", None)
-        removed_cover = form.cleaned_data.get("remove_cover")
-        needs_cover = removed_cover or not hasattr(saved, "cover")
-        if saved.repository and not image and needs_cover and (saved.repository != previous_repository or removed_cover):
-            repository_thumbnail(saved.repository)
+            # ModelForm mutates its instance, so recompute the repository after saving.
+            saved.__dict__.pop("repository", None)
+            removed_cover = form.cleaned_data.get("remove_cover")
+            if (saved.repository and not image and (saved.repository != previous_repository or removed_cover)
+                    and (removed_cover or not hasattr(saved, "cover"))):
+                request_repository_cover(saved.repository)
         if in_projects:
             return redirect("projects:detail", pk=saved.pk)
         return redirect("person", pk=profile.pk)

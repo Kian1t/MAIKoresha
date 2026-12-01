@@ -10,9 +10,10 @@ from django.urls import reverse
 from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from club.models import CachedThumbnail, Contribution, Membership, Profile
+from club.models import Contribution, Membership, Profile
+from club.thumbnails import digest
 from club.views import member_only
-from .covers import attach_cached_covers, cover_version, repository_thumbnail
+from .covers import attach_cached_covers, cover_version, repository_thumbnail, request_repository_cover
 from .forms import TeamMemberForm
 from .models import TeamOpening
 from .recruitment import notice_roles, project_cards, published_projects, recruitment_feed
@@ -61,9 +62,9 @@ def cover(request, member, pk, version):
     if hasattr(project, "cover") and project.cover.digest == version:
         return HttpResponse(bytes(project.cover.image), content_type="image/webp")
     if not hasattr(project, "cover") and project.repository and cover_version(project.repository) == version:
-        data = CachedThumbnail.objects.filter(pk=version).values_list("image", flat=True).first()
+        data = repository_thumbnail(project.repository, existing_only=True)
         if data:
-            return HttpResponse(data, content_type="image/webp")
+            return HttpResponse(data, content_type="image/webp", headers={"ETag": f'"{digest(data)}"'})
         return HttpResponse(status=404)
     raise Http404
 
@@ -73,7 +74,7 @@ def cover(request, member, pk, version):
 def refresh_cover(request, member, pk):
     project = get_object_or_404(published_projects(), pk=pk, owner__member=member)
     if not hasattr(project, "cover") and project.repository:
-        repository_thumbnail(project.repository, refresh=True)
+        request_repository_cover(project.repository, refresh=True)
     return redirect("projects:detail", pk=pk)
 
 

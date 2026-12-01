@@ -248,14 +248,14 @@ class Project(models.Model):
 
     @property
     def cover_url(self):
-        from projects.covers import cover_version
+        from projects.covers import available_repository_covers, cover_version
         if hasattr(self, "cover"):
             version = self.cover.digest
         elif self.repository:
             version = cover_version(self.repository)
             available = getattr(self, "has_cached_cover", None)
             if available is None:
-                available = CachedThumbnail.objects.filter(pk=version).exclude(image=b"").exists()
+                available = available_repository_covers().filter(pk=version).exists()
             if not available:
                 return ""
         else:
