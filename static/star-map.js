@@ -16,6 +16,7 @@
   const selfPointer = document.getElementById("self-pointer");
   const card = createStarCard(stage, chooseProject, () => {
     choiceVersion++;
+    document.getElementById("connection-mode").value = "from";
     setOverlay("connections");
     document.getElementById("connection-title").focus({preventScroll: true});
   });

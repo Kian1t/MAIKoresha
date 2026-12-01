@@ -21,7 +21,7 @@ from projects.recruitment import attach_project_cards, published_projects
 from . import galaxies
 from .forms import ProfileForm, ProjectForm
 from .imported_profile import aggregate_fields
-from .map_connections import find_connections, path_details
+from .map_connections import MAX_DISTANCE, PAGE_SIZE, find_connections, path_page
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
 from .search import published_profiles, search_context
@@ -104,23 +104,29 @@ def positive_id(value):
 @member_only
 def map_connections(request, member):
     kind = request.GET.get("type", "all")
-    distance = request.GET.get("distance", "1")
-    if kind not in {"all", "projects", "groups"} or distance not in {"1", "2", "3"}:
+    mode = request.GET.get("mode", "from")
+    distance = positive_id(request.GET.get("distance", "1"))
+    after = request.GET.get("after", "0")
+    if (kind not in {"all", "projects", "groups"} or mode not in {"from", "via", "to"}
+            or not 1 <= distance <= MAX_DISTANCE or not after.isascii() or not after.isdecimal() or len(after) > 9):
         return HttpResponseBadRequest()
     origin = published_profiles().filter(member=member).values_list("pk", flat=True).first()
     if origin is None:
         return JsonResponse({"needs_profile": True})
-    target = None
-    if "target" in request.GET:
-        target = positive_id(request.GET["target"])
-        if not published_profiles().filter(pk=target).exists():
+    person = None
+    if mode in {"via", "to"}:
+        person = positive_id(request.GET.get("person", ""))
+        if not published_profiles().filter(pk=person).exists():
             return JsonResponse({}, status=404)
-        if target == origin:
-            target = None
-    result = find_connections(origin, kind, int(distance), target)
-    if target is not None:
-        result = path_details(result, member, kind)
-    return JsonResponse(result)
+    routes, reason, prefix = find_connections(origin, kind, distance, mode, person)
+    offset = int(after)
+    page_routes = routes[offset:offset + PAGE_SIZE]
+    result = path_page(([prefix] if prefix else []) + page_routes, member, kind)
+    result["prefix"] = next((route for route in result["routes"] if mode == "via" and route["target"] == person), None)
+    if result["prefix"]:
+        result["routes"].remove(result["prefix"])
+    return JsonResponse({**result, "reason": reason, "total": len(routes),
+                         "after": offset + PAGE_SIZE if offset + PAGE_SIZE < len(routes) else None})
 
 
 @member_only

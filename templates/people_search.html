@@ -14,10 +14,14 @@
     <div id="skill-status" hidden><output id="match-count" aria-live="polite"></output></div>
     <div id="opportunity-hint" hidden><span><b class="seeking-symbol">＋</b> Ищу команду</span><span><b class="opening-symbol">◇</b> Набор в проект</span></div>
     <div id="connections-hint" hidden>
-      <label>Дистанция круга<select id="circle-distance"><option value="1">1 рукопожатие</option><option value="2">2 рукопожатия</option><option value="3">3 рукопожатия</option></select></label>
+      <label>Направление связей<select id="connection-mode"><option value="from">От меня</option><option value="via">Через кого-то</option><option value="to">К кому-то</option></select></label>
+      <div id="connection-person-control" hidden><p id="connection-person"></p><button type="button" class="text-link" id="choose-connection-person">Выбрать на карте</button></div>
+      <label><span id="connection-distance-label">Дистанция от меня</span><input id="circle-distance" type="number" min="1" max="12" value="1" step="1" inputmode="numeric" aria-describedby="connection-range"></label>
+      <small id="connection-range">От 1 до 12 рукопожатий</small>
       <label>Тип связи<select id="connection-type"><option value="all">Проекты и группы</option><option value="projects">Только проекты</option><option value="groups">Только группы</option></select></label>
       <output id="connection-summary" aria-live="polite"></output>
-      <p>Нажмите свою звезду для просмотра круга или другую звезду для поиска пути. Сплошная линия означает общий проект, пунктир — группу в профилях.</p>
+      <p id="connection-instruction">Выберите человека, чтобы выделить всю цепочку от вас.</p>
+      <p>Сплошная линия — общий проект (+1). Пунктир — полная группа в профилях (+2).</p>
     </div>
     <button type="button" id="retry-index" hidden>Повторить загрузку проектов</button>
   </div>

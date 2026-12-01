@@ -3,13 +3,13 @@
 {% block title %}Карта клуба · Мои кореша{% endblock %}
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
-<link rel="stylesheet" href="{% static 'star-map.css' %}?v=paths">
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=weighted-paths">
 <script defer src="{% static 'galaxy-loader.js' %}?v=infinite"></script>
 <script defer src="{% static 'star-card.js' %}?v=paths"></script>
-<script defer src="{% static 'map-connections.js' %}?v=1"></script>
+<script defer src="{% static 'map-connections.js' %}?v=2"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
 <script defer src="{% static 'territories.js' %}?v=2"></script>
-<script defer src="{% static 'star-map.js' %}?v=paths"></script>
+<script defer src="{% static 'star-map.js' %}?v=weighted-paths"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title">
@@ -35,6 +35,7 @@
 <section id="connection-panel" class="connection-panel liquid" aria-labelledby="connection-title" hidden>
   <h2 id="connection-title" tabindex="-1">Мой круг</h2>
   <p id="connection-status" role="status"></p>
+  <label id="connection-route-control" hidden>Цепочка до участника<select id="connection-route"><option value="">Все цепочки</option></select></label>
   <ol id="connection-steps" aria-label="Шаги пути" hidden></ol>
   <div class="connection-actions">
     <button type="button" class="text-link" id="return-circle" hidden>Вернуться к моему кругу</button>
