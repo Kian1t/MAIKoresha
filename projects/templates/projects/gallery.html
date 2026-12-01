@@ -4,7 +4,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=gallery-toolbar">
 <link rel="stylesheet" href="{% static 'card-size.css' %}">
 <script defer src="{% static 'directory-size.js' %}"></script>
-<script defer src="{% static 'project-search.js' %}"></script>{% endblock %}
+<script defer src="{% static 'project-search.js' %}?v=pages"></script>{% endblock %}
 {% block body_class %}projects-page{% endblock %}
 {% block content %}
 <div class="sized-cards"><h1 class="visually-hidden">{% if mine %}Мои проекты{% else %}Все проекты{% endif %}</h1>
@@ -22,7 +22,7 @@
     </div>
   </form>
 </section>
-<div class="directory-toolbar"><output id="project-count" aria-live="polite">Найдено проектов: {{ projects|length }}</output>
+<div class="directory-toolbar"><output id="project-count" aria-live="polite">Найдено проектов: {{ project_count }}</output>
   <div class="project-gallery-actions">{% include "card_sizes.html" %}<a class="button" href="{% url 'projects:new' %}">Добавить проект</a></div>
 </div>
 <div id="project-results">{% include "projects/gallery_results.html" %}</div></div>

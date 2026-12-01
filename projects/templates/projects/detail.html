@@ -16,10 +16,10 @@
   <form class="actions" method="post" action="{% url 'projects:refresh_cover' project.pk %}">{% csrf_token %}<button class="button outline">Обновить обложку из репозитория</button></form>
   {% endif %}
 </article>
-{% if own %}<details class="project-credits"><summary>Добавить участника в команду</summary>
-<form class="edit-form" method="post" action="{% url 'projects:add_member' project.pk %}">{% csrf_token %}
-{% for field in team_form %}<div class="field">{{ field.label_tag }}{{ field }}</div>{% endfor %}
-<button class="button outline" type="submit">Добавить в команду</button></form></details>{% endif %}
+{% if own %}<details class="project-credits" id="project-team"{% if team_form %} open{% endif %}><summary>Добавить участника в команду</summary>
+{% if team_form %}{% include "projects/team_form.html" %}
+{% else %}<a href="?team=1#project-team">Выбрать участника</a>
+<script defer src="{% static 'project-team.js' %}"></script>{% endif %}</details>{% endif %}
 {% if project.contributions.all %}<section class="project-credits"><h2>Участники проекта</h2>
   {% for credit in project.contributions.all %}<div class="project-credit"><a href="{% url 'person' credit.profile.pk %}">{{ credit.profile.name }}</a>{% if credit.role %}<p>{{ credit.role }}</p>{% endif %}{% if credit.text %}<p>{{ credit.text|linebreaksbr }}</p>{% endif %}</div>{% endfor %}
 </section>{% endif %}

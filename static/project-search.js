@@ -7,8 +7,27 @@
   const scopeLinks = document.querySelectorAll("[data-project-scope]");
   let pending;
   let timer;
+  const observer = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) loadMore();
+  }, {rootMargin: "300px"}) : null;
 
-  async function refresh(url, controller) {
+  function watchNext() {
+    observer?.disconnect();
+    const next = results.querySelector("[data-more-projects]");
+    if (next) observer?.observe(next);
+  }
+
+  function loadMore() {
+    const next = results.querySelector("[data-more-projects]");
+    if (!next || results.hasAttribute("aria-busy")) return;
+    observer?.disconnect();
+    const controller = new AbortController();
+    pending = controller;
+    results.setAttribute("aria-busy", "true");
+    refresh(next.href, controller, next);
+  }
+
+  async function refresh(url, controller, previousLink) {
     try {
       const response = await fetch(url, {
         headers: {"X-Requested-With": "XMLHttpRequest"}, signal: controller.signal,
@@ -19,11 +38,22 @@
       if (controller.signal.aborted) return;
       const grid = template.content.querySelector(".project-grid[data-result-count]");
       if (!grid) throw new Error("Missing project results");
-      results.replaceChildren(grid);
+      if (previousLink) {
+        const firstLink = grid.querySelector("h2 a");
+        const focused = document.activeElement === previousLink;
+        results.querySelector(".project-grid").append(...grid.children);
+        previousLink.remove();
+        const next = template.content.querySelector("[data-more-projects]");
+        if (next) results.append(next);
+        if (focused && firstLink) firstLink.focus();
+      } else {
+        results.replaceChildren(template.content);
+        history.replaceState(null, "", url);
+      }
       count.textContent = "Найдено проектов: " + grid.dataset.resultCount;
-      history.replaceState(null, "", url);
+      watchNext();
     } catch {
-      if (!controller.signal.aborted) location.assign(url);
+      if (!controller.signal.aborted && !previousLink) location.assign(url);
     } finally {
       if (controller === pending) results.removeAttribute("aria-busy");
     }
@@ -31,6 +61,7 @@
 
   function schedule(delay) {
     clearTimeout(timer);
+    observer?.disconnect();
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
@@ -45,6 +76,13 @@
   }
 
   form.elements.q.addEventListener("input", () => schedule(160));
+  results.addEventListener("click", event => {
+    if (event.target.closest("[data-more-projects]") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      loadMore();
+    }
+  });
+  watchNext();
   form.addEventListener("change", event => {
     if (event.target.type === "checkbox") schedule(0);
   });

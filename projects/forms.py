@@ -18,7 +18,7 @@ class TeamMemberForm(forms.Form):
         super().__init__(*args)
         self.fields["profile"].queryset = Profile.objects.filter(
             member__is_active=True, member__user__is_active=True,
-        ).exclude(pk=project.owner_id)
+        ).exclude(pk=project.owner_id).only("pk", "name", "study_group")
 
 
 class OpeningForm(forms.ModelForm):

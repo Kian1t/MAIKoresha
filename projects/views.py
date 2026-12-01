@@ -46,11 +46,12 @@ def gallery(request, member, mine=False):
     projects = project_cards(member).prefetch_related("technologies")
     if mine:
         projects = projects.filter(Q(owner__member=member) | Q(on_team=True))
-    context = gallery_search(projects.order_by("-pk"), request.GET)
+    fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    context = gallery_search(projects, request.GET, include_choices=not fragment)
     attach_cached_covers(context["projects"])
     context.update(mine=mine, member=member, gallery_url=reverse("projects:mine" if mine else "projects:index"))
     template = "projects/gallery.html"
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+    if fragment:
         template = "projects/gallery_results.html"
     return render(request, template, context)
 
@@ -80,14 +81,19 @@ def refresh_cover(request, member, pk):
 
 
 @member_only
+@vary_on_headers("X-Requested-With")
 def detail(request, member, pk):
+    edit_team = request.GET.get("team") == "1"
+    if edit_team and request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        project = get_object_or_404(published_projects(), pk=pk, owner__member=member)
+        return render(request, "projects/team_form.html", {"project": project, "team_form": TeamMemberForm(project)})
     credits = Contribution.objects.filter(
         profile__member__is_active=True, profile__member__user__is_active=True,
     ).select_related("profile")
     project = get_object_or_404(project_cards(member).prefetch_related(Prefetch("contributions", queryset=credits)), pk=pk)
     own = project.owner.member_id == member.pk
     return render(request, "projects/detail.html", {
-        "project": project, "own": own, "member": member, "team_form": TeamMemberForm(project) if own else None,
+        "project": project, "own": own, "member": member, "team_form": TeamMemberForm(project) if own and edit_team else None,
     })
 
 

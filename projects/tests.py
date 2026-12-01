@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from club.models import Contribution, Membership, Profile, Project, Skill
 from .models import TeamOpening
+from .search import PAGE_SIZE
 
 
 class ProjectsTests(TestCase):
@@ -16,6 +17,45 @@ class ProjectsTests(TestCase):
         self.reader = get_user_model().objects.create_user("reader")
         self.peer = Profile.objects.create(member=Membership.objects.create(user=self.reader, is_active=True), name="Коллега")
         self.client.force_login(self.author)
+
+    def test_gallery_pages_keep_order_filters_and_visibility(self):
+        projects = Project.objects.bulk_create(
+            [Project(owner=self.owner, title=f"Карта {i}") for i in range(PAGE_SIZE + 3)]
+        )
+        older_skill = Skill.objects.get(slug="react")
+        projects[0].technologies.add(older_skill)
+        Project.objects.create(owner=self.owner, title="Другое название")
+        hidden = Project.objects.create(owner=self.peer, title="Карта скрыта")
+        self.peer.member.is_active = False
+        self.peer.member.save()
+        url = reverse("projects:index")
+        first = self.client.get(url, {"q": "КАрТа"})
+        self.assertEqual(first.context["project_count"], len(projects))
+        self.assertEqual(first.context["projects"], projects[::-1][:PAGE_SIZE])
+        self.assertContains(first, 'value="react"')
+        self.assertNotContains(first, hidden.title)
+        # A new row arriving before the cursor must not repeat or skip an older project.
+        Project.objects.create(owner=self.owner, title="Карта новая")
+        following = self.client.get(url + "?" + first.context["next_query"], HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(following.context["projects"], projects[::-1][PAGE_SIZE:])
+        self.assertNotContains(following, "data-more-projects")
+
+    def test_owner_loads_team_choices_when_opened(self):
+        project = Project.objects.create(owner=self.owner, title="Team")
+        url = reverse("projects:detail", args=[project.pk])
+        self.assertNotContains(self.client.get(url), 'id="id_profile"')
+        self.assertContains(self.client.get(url, {"team": "1"}), 'id="id_profile"')
+        fragment = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+        form = self.client.get(url, {"team": "1"}, **fragment)
+        self.assertNotContains(form, "<nav")
+        self.assertContains(form, f'value="{self.peer.pk}"')
+        self.peer.member.is_active = False
+        self.peer.member.save()
+        self.assertNotContains(self.client.get(url, {"team": "1"}, **fragment), f'value="{self.peer.pk}"')
+        self.peer.member.is_active = True
+        self.peer.member.save()
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url, {"team": "1"}, **fragment).status_code, 404)
 
     def test_search_combines_text_stack_and_open_roles(self):
         python = Skill.objects.get(slug="python")
