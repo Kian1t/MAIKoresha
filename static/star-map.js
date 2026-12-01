@@ -26,6 +26,7 @@
   let index, gestureEnded = -Infinity, animation;
   let overlay = "overview", filterText = "", filterStatus = "", availability = "";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const forcedColors = matchMedia("(forced-colors: active)");
   const openings = new Map();
   const mast = document.querySelector(".mast");
   let headerHeight = mast.getBoundingClientRect().height;
@@ -285,6 +286,33 @@
     }
   }
 
+  // One reusable sprite per territory while touch input owns a dense overview.
+  function dragSprite(cluster) {
+    if (cluster.sprite) return cluster.sprite;
+    const sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 76;
+    const brush = sprite.getContext("2d");
+    brush.scale(2, 2);
+    const color = "hsl(" + cluster.hue + ",65%,84%)";
+    const glow = brush.createRadialGradient(19, 19, 0, 19, 19, 19);
+    glow.addColorStop(0, color);
+    glow.addColorStop(.28, "hsla(" + cluster.hue + ",65%,84%,.45)");
+    glow.addColorStop(.7, "hsla(" + cluster.hue + ",65%,84%,.03)");
+    glow.addColorStop(1, "transparent");
+    brush.fillStyle = glow;
+    brush.fillRect(0, 0, 38, 38);
+    const ray = brush.createLinearGradient(9.5, 0, 28.5, 0);
+    ray.addColorStop(0, "transparent"); ray.addColorStop(.5, color); ray.addColorStop(1, "transparent");
+    brush.fillStyle = ray;
+    brush.fillRect(9.5, 18.5, 19, 1);
+    brush.translate(19, 19); brush.rotate(Math.PI / 2); brush.translate(-19, -19);
+    brush.fillRect(9.5, 18.5, 19, 1);
+    brush.fillStyle = "white";
+    brush.beginPath(); brush.arc(19, 19, 2, 0, 2 * Math.PI); brush.fill();
+    cluster.sprite = sprite;
+    return sprite;
+  }
+
   function draw() {
     // Panning translates the complete star layer once. Each button keeps its
     // scaled world position until the zoom changes, including across filters.
@@ -295,6 +323,11 @@
     drawSkyBackground(pen, camera, w, h);
     const detail = camera.k >= Math.max(.55, fit * 1.4);
     const portraits = camera.k >= 2;
+    const touches = [...pointers.values()];
+    const movingOverview = !detail && stars.size > 250 && dragged && touches.length && !keyboardDuringDrag &&
+      touches.every(p => p.touch) && !forcedColors.matches && !filtered && overlay === "overview";
+    stage.classList.toggle("moving-overview", Boolean(movingOverview));
+    const focused = document.activeElement;
     stage.classList.toggle("dense-overview", !detail);
     stage.classList.toggle("show-portraits", portraits);
     stage.classList.toggle("overlay-active", filtered || overlay === "connections");
@@ -335,6 +368,19 @@
       const visible = item === self
         ? within(item.sx, item.sy, 0) && item.sy >= headerHeight && item.sy < h - 64
         : within(item.sx, item.sy);
+      if (movingOverview && item !== self && item.el !== focused) {
+        // Retain every real hit target under a finger, even across a two-finger pinch.
+        const underTouch = visible && touches.some(p => Math.abs(p.x - item.sx) <= 11 && Math.abs(p.y - item.sy) <= 11);
+        item.el.classList.toggle("under-touch", underTouch);
+        if (!underTouch) {
+          if (visible) {
+            const size = 32 + 12 * (id * .618033989 % 1);
+            pen.globalAlpha = .65 + (id * .414213562 % 1) * .35;
+            pen.drawImage(dragSprite(item.c), item.sx - size / 2, item.sy - size / 2, size, size);
+          }
+          continue;
+        }
+      }
       if (item.el.hidden === visible) item.el.hidden = !visible;
       if (visible && item.scale !== camera.k) {
         transform(item.el, item.x * camera.k, item.y * camera.k);
@@ -355,6 +401,7 @@
       }
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
+    pen.globalAlpha = 1;
     placeNames(visibleStars, labels, hudTop);
     if (overlay === "connections") network.draw(pen, w, hudTop);
     const project = index?.find(p => String(p.id) === selectedProject);
@@ -450,20 +497,24 @@
     loader.viewport(ids, nearest);
   }
   const pointers = new Map();
-  let dragged = false, previous;
+  let dragged = false, previous, keyboardDuringDrag = false;
   function gesture() {
     const [a, b] = pointers.values();
     return b ? {x:(a.x+b.x)/2, y:(a.y+b.y)/2, span: Math.hypot(a.x-b.x,a.y-b.y)} : {...a, span:0};
   }
   function point(e) {
     const box = stage.getBoundingClientRect();
-    return {x:e.clientX-box.left, y:e.clientY-box.top};
+    return {x:e.clientX-box.left, y:e.clientY-box.top, touch:e.pointerType === "touch"};
   }
   stage.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
     animation = null;
     pointers.set(e.pointerId, point(e)); previous = gesture();
-    if (pointers.size === 1) dragged = false;
+    if (pointers.size === 1) {
+      dragged = false;
+      keyboardDuringDrag = false;
+      gestureEnded = -Infinity; // A fresh press can activate a star immediately after release.
+    }
   });
   stage.addEventListener("pointermove", e => {
     if (!pointers.has(e.pointerId)) return;
@@ -478,8 +529,21 @@
   function release(e) {
     if (!pointers.delete(e.pointerId)) return;
     if (pointers.size) previous = gesture();
-    if (dragged) { gestureEnded = performance.now(); prioritizeView(); }
+    if (!dragged) return;
+    gestureEnded = performance.now();
+    if (!pointers.size && stage.classList.contains("moving-overview")) {
+      // The next contact is hit-tested before a scheduled animation frame can run.
+      cancelAnimationFrame(frame);
+      frame = 0;
+      draw();
+    } else invalidate();
   }
+  document.addEventListener("keydown", () => {
+    if (stage.classList.contains("moving-overview")) {
+      keyboardDuringDrag = true;
+      draw(); // Restore all buttons before native keyboard focus moves.
+    }
+  }, true);
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
   stage.addEventListener("click", e => {
