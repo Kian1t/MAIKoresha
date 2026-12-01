@@ -74,6 +74,7 @@ def home(request, member):
     context = people_view_context(request, member, "home", include_matches=fragment)
     if fragment:
         context["people"] = [galaxies.star(row["person"], member) for row in context["matches"]] if context["filtered"] else []
+        context["matches_script"] = json_script(context["people"], "map-matches", encoder=galaxies.MapJSONEncoder)
         return render(request, "star_results.html", context)
     sky = galaxies.first_sky(member)
     context.update(sky=sky, sky_script=json_script(sky, "galaxy-map", encoder=galaxies.MapJSONEncoder),
@@ -132,14 +133,16 @@ def map_connections(request, member):
         family = families[target]
         variants = list(islice(family.variants(), offset, offset + PAGE_SIZE + 1))
         return JsonResponse({**path_page(variants[:PAGE_SIZE], member, kind), "path_count": str(family.graph[2]),
-                             "after": offset + PAGE_SIZE if len(variants) > PAGE_SIZE else None})
+                             "after": offset + PAGE_SIZE if len(variants) > PAGE_SIZE else None},
+                            encoder=galaxies.MapJSONEncoder)
     page_routes = routes[offset:offset + PAGE_SIZE]
     result = path_page(([prefix] if prefix else []) + page_routes, member, kind, families)
     result["prefix"] = next((route for route in result["routes"] if mode == "via" and route["target"] == person), None)
     if result["prefix"]:
         result["routes"].remove(result["prefix"])
     return JsonResponse({**result, "reason": reason, "total": len(routes),
-                         "after": offset + PAGE_SIZE if offset + PAGE_SIZE < len(routes) else None})
+                         "after": offset + PAGE_SIZE if offset + PAGE_SIZE < len(routes) else None},
+                        encoder=galaxies.MapJSONEncoder)
 
 
 @member_only
