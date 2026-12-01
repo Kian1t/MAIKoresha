@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 from PIL import Image, ImageOps
 
 from .models import Membership, UploadedAvatar
-from .thumbnails import cached_thumbnail, digest, download, webp
+from .thumbnails import cached_thumbnail, digest, download, private_webp, webp
 from .views import member_only
 
 
@@ -103,4 +103,4 @@ def avatar_thumbnail(request, member, member_id, version, size=64):
     data = thumbnail_bytes(owner, size)
     if not data:
         return HttpResponse(status=404)
-    return HttpResponse(data, content_type="image/webp")
+    return private_webp(request, version, data)

@@ -11,11 +11,11 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from club.models import Contribution, Membership, Profile
-from club.thumbnails import digest
+from club.thumbnails import digest, private_webp
 from club.views import member_only
 from .covers import attach_cached_covers, cover_version, repository_thumbnail, request_repository_cover
 from .forms import TeamMemberForm
-from .models import TeamOpening
+from .models import ProjectCover, TeamOpening
 from .recruitment import notice_roles, project_cards, published_projects, recruitment_feed
 from .search import gallery_search
 
@@ -60,11 +60,12 @@ def gallery(request, member, mine=False):
 def cover(request, member, pk, version):
     project = get_object_or_404(published_projects(), pk=pk)
     if hasattr(project, "cover") and project.cover.digest == version:
-        return HttpResponse(bytes(project.cover.image), content_type="image/webp")
+        return private_webp(request, version, lambda: ProjectCover.objects.filter(
+            project_id=pk, digest=version).values_list("image", flat=True).first())
     if not hasattr(project, "cover") and project.repository and cover_version(project.repository) == version:
         data = repository_thumbnail(project.repository, existing_only=True)
         if data:
-            return HttpResponse(data, content_type="image/webp", headers={"ETag": f'"{digest(data)}"'})
+            return private_webp(request, digest(data), data)
         return HttpResponse(status=404)
     raise Http404
 

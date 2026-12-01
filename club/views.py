@@ -8,7 +8,6 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.cache import get_conditional_response, patch_vary_headers
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.vary import vary_on_headers
@@ -38,14 +37,7 @@ def member_only(view=None, *, image=False):
         if member is None:
             return render(request, "entrance.html", {"denied": True}, status=403)
         request.club_member = member
-        response = view(request, member, *args, **kwargs)
-        if image and response.status_code == 200:
-            etag = response.get("ETag", '"' + kwargs["version"] + '"')
-            response["ETag"] = etag
-            response["Cache-Control"] = "private, no-cache"
-            patch_vary_headers(response, ["Cookie"])
-            return get_conditional_response(request, etag=etag, response=response)
-        return response
+        return view(request, member, *args, **kwargs)
     return guarded if image else never_cache(guarded)
 
 

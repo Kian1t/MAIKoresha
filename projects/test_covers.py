@@ -4,7 +4,9 @@ from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
 
@@ -141,3 +143,22 @@ class CoverTests(TestCase):
         self.assertNotEqual(first["ETag"], second["ETag"])
         self.assertEqual(self.client.get(url, HTTP_IF_NONE_MATCH=second["ETag"]).status_code, 304)
         self.assertEqual(fetch.call_count, 4)
+
+    def test_manual_cover_revalidation_does_not_read_image_or_outlive_visibility(self):
+        project = Project.objects.create(owner=self.author, title="Проверка")
+        self.client.post(reverse("projects:edit", args=[project.pk]), {
+            **self.fields, "cover_file": SimpleUploadedFile("cover.png", self.png)})
+        url = Project.objects.get(pk=project.pk).cover_url
+        response = self.client.get(url)
+        conditional = {"HTTP_IF_NONE_MATCH": response["ETag"]}
+        with CaptureQueriesContext(connection) as queries:
+            hit = self.client.get(url, **conditional)
+        self.assertEqual(hit.status_code, 304)
+        self.assertIn("private", hit["Cache-Control"])
+        self.assertIn("Cookie", hit["Vary"])
+        self.assertFalse(any('"projects_projectcover"."image"' in query["sql"] for query in queries))
+        viewer = Membership.objects.create(user=get_user_model().objects.create_user("reader"), is_active=True)
+        self.client.force_login(viewer.user)
+        self.author.member.is_active = False
+        self.author.member.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(url, **conditional).status_code, 404)

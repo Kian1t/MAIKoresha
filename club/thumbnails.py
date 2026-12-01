@@ -8,7 +8,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.cache import get_conditional_response, patch_vary_headers
 from PIL import Image, ImageOps
 
 from .models import CachedThumbnail
@@ -19,6 +21,20 @@ MAX_BYTES = 5 * 1024 * 1024
 
 def digest(value):
     return hashlib.sha256(value.encode() if isinstance(value, str) else value).hexdigest()
+
+
+def private_webp(request, version, content):
+    """Revalidate after the caller has established permission and the image version."""
+    etag = f'"{version}"'
+    response = HttpResponse(content_type="image/webp", headers={"ETag": etag, "Cache-Control": "private, no-cache"})
+    patch_vary_headers(response, ["Cookie"])
+    response = get_conditional_response(request, etag=etag, response=response)
+    if response.status_code == 200:
+        image = content() if callable(content) else content
+        if not image:
+            return HttpResponse(status=404)
+        response.content = bytes(image)
+    return response
 
 
 def webp(source, size, *, min_size=None):
