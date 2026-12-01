@@ -61,7 +61,6 @@ def set_avatar(request, member):
     except ValidationError as error:
         messages.error(request, error.messages[0])
     else:
-        warm_avatar_thumbnail(member.pk)
         messages.success(request, "Фото профиля сохранено.")
     return redirect(target)
 
@@ -90,12 +89,6 @@ def thumbnail_bytes(owner, size=64):
 
     key = owner.thumbnail_key if size == 64 else digest(f"avatar:{size}:{owner.thumbnail_key}")
     return cached_thumbnail(key, load)
-
-
-def warm_avatar_thumbnail(member_id):
-    owner = Membership.objects.get(pk=member_id)
-    if owner.thumbnail_key:
-        thumbnail_bytes(owner)
 
 
 @member_only(image=True)

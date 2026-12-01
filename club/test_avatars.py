@@ -91,6 +91,20 @@ class AvatarTests(TestCase):
         self.assertContains(self.client.get(self.public), self.uploaded)
 
     @patch("club.avatars.download")
+    def test_select_provider_defers_download_until_image_request(self, download):
+        image = BytesIO()
+        Image.new("RGB", (128, 128), "red").save(image, "JPEG")
+        download.return_value = image.getvalue()
+        self.link("github")
+        self.choose("github")
+        thumbnail = Membership.objects.get(pk=self.owner.pk).thumbnail_url
+        self.assertContains(self.client.get(self.public), "member-photo")
+        download.assert_not_called()
+        self.assertEqual(self.client.get(thumbnail).status_code, 200)
+        self.assertEqual(self.client.get(thumbnail).status_code, 200)
+        download.assert_called_once()
+
+    @patch("club.avatars.download")
     def test_profile_photo_hides_external_source_and_rechecks_access_to_cached_image(self, download):
         image = BytesIO()
         Image.new("RGB", (640, 512), "blue").save(image, "JPEG")

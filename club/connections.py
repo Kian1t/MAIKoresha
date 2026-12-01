@@ -17,7 +17,6 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_GET, require_POST
 
 from . import providers
-from .avatars import warm_avatar_thumbnail
 from .models import LinkedAccount, Membership
 from .views import member_only
 
@@ -84,7 +83,6 @@ def callback(request, member, provider):
     except (OSError, HTTPException, ValueError, KeyError, TypeError, jwt.PyJWTError):
         messages.error(request, f"{label} не подтвердил привязку. Попробуйте ещё раз.")
     else:
-        warm_avatar_thumbnail(member.pk)
         messages.success(request, f"Аккаунт {label} подключён. Данные обновлены.")
     return back_to_provider(provider)
 
