@@ -27,7 +27,7 @@
       {% if user.is_authenticated %}<details class="app-picker">
         <summary aria-label="Выбрать приложение"><span aria-hidden="true"></span></summary>
         <div class="app-list liquid" role="group" aria-label="Приложения МАИ">{% for product in products %}
-          <a href="{% url product.home %}" aria-label="{{ product.name }}"{% if product == active_product %} aria-current="true"{% endif %}><img src="{% static product.logo %}" alt=""><span aria-hidden="true">{% if product == active_product %}✓{% else %}↗{% endif %}</span></a>
+          <a href="{% url product.home %}" aria-label="{{ product.name }}"{% if product == active_product %} aria-current="true"{% endif %}><img src="{% static product.logo %}" loading="lazy" alt=""><span aria-hidden="true">{% if product == active_product %}✓{% else %}↗{% endif %}</span></a>
         {% endfor %}</div>
       </details>{% endif %}
     </div>

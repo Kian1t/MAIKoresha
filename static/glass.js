@@ -51,24 +51,27 @@
     map.width = Math.max(2, Math.round(width * scale));
     map.height = Math.max(2, Math.round(height * scale));
     const ctx = map.getContext("2d");
-    const image = ctx.createImageData(map.width, map.height);
+    const cols = map.width, rows = map.height;
+    const image = ctx.createImageData(cols, rows);
+    const pixels = image.data;
     const rim = Math.min(15, Math.min(width, height) / 4);
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const dx = (x + .5) * width / map.width - width / 2;
-        const dy = (y + .5) * height / map.height - height / 2;
+    for (let y = 0; y < rows; y++) {
+      const dy = (y + .5) * height / rows - height / 2;
+      const qy = Math.abs(dy) - height / 2 + radius;
+      const ay = Math.max(qy, 0);
+      for (let x = 0; x < cols; x++) {
+        const dx = (x + .5) * width / cols - width / 2;
         const qx = Math.abs(dx) - width / 2 + radius;
-        const qy = Math.abs(dy) - height / 2 + radius;
-        const ax = Math.max(qx, 0), ay = Math.max(qy, 0);
-        const length = Math.hypot(ax, ay);
+        const ax = Math.max(qx, 0);
+        const length = Math.sqrt(ax * ax + ay * ay);
         const depth = radius - length - Math.min(Math.max(qx, qy), 0);
         const bend = Math.max(0, 1 - Math.abs(depth) / rim) ** 2;
         const nx = length ? ax / length : Number(qx >= qy);
         const ny = length ? ay / length : Number(qy > qx);
-        const offset = (y * map.width + x) * 4;
-        image.data[offset] = 128 - 125 * Math.sign(dx) * nx * bend;
-        image.data[offset + 1] = 128 - 125 * Math.sign(dy) * ny * bend;
-        image.data[offset + 3] = 255;
+        const offset = (y * cols + x) * 4;
+        pixels[offset] = 128 - 125 * Math.sign(dx) * nx * bend;
+        pixels[offset + 1] = 128 - 125 * Math.sign(dy) * ny * bend;
+        pixels[offset + 3] = 255;
       }
     }
     ctx.putImageData(image, 0, 0);
