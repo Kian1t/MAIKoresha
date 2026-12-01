@@ -3,18 +3,19 @@
 {% block title %}Карта клуба · Мои кореша{% endblock %}
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
-<link rel="stylesheet" href="{% static 'star-map.css' %}?v=self-marker">
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=paths">
 <script defer src="{% static 'galaxy-loader.js' %}?v=infinite"></script>
-<script defer src="{% static 'star-card.js' %}?v=territories"></script>
+<script defer src="{% static 'star-card.js' %}?v=paths"></script>
+<script defer src="{% static 'map-connections.js' %}?v=1"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
 <script defer src="{% static 'territories.js' %}?v=2"></script>
-<script defer src="{% static 'star-map.js' %}?v=self-marker"></script>
+<script defer src="{% static 'star-map.js' %}?v=paths"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title">
 <h1 id="map-title" class="visually-hidden">Карта участников</h1>
 <div class="active-map-mode liquid" hidden><output id="active-mode-label" aria-live="polite"></output><button type="button" id="reset-map-mode" aria-label="Сбросить выделение">×</button></div>
-<div id="star-stage" data-stars="{% url 'star_page' %}" data-projects="{% url 'map_projects' %}" data-card="{% url 'star_card' 0 %}" data-project-link="{% url 'projects:detail' 0 %}" aria-label="Участники по группам и курсам">
+<div id="star-stage" data-stars="{% url 'star_page' %}" data-projects="{% url 'map_projects' %}" data-card="{% url 'star_card' 0 %}" data-connections="{% url 'map_connections' %}" data-project-link="{% url 'projects:detail' 0 %}" aria-label="Участники по группам и курсам">
 <canvas id="connections" aria-hidden="true"></canvas><div id="stars"></div>
 </div>
 {% if has_profile %}<button type="button" class="self-pointer liquid" id="self-pointer" aria-label="Вы — вернуться к своей звезде" hidden>
@@ -28,7 +29,19 @@
   <details class="card-connections"><summary>Что вас связывает</summary><div class="card-relations" aria-live="polite"></div></details>
   <div class="card-skills" aria-label="Навыки"></div>
   <div class="card-projects"></div>
+  <button type="button" class="button outline card-circle" hidden>Мои связи</button>
   <a class="button card-profile">Открыть профиль</a>
+</section>
+<section id="connection-panel" class="connection-panel liquid" aria-labelledby="connection-title" hidden>
+  <h2 id="connection-title" tabindex="-1">Мой круг</h2>
+  <p id="connection-status" role="status"></p>
+  <ol id="connection-steps" aria-label="Шаги пути" hidden></ol>
+  <div class="connection-actions">
+    <button type="button" class="text-link" id="return-circle" hidden>Вернуться к моему кругу</button>
+    <button type="button" class="text-link" id="fit-path" hidden>Показать весь путь</button>
+    <button type="button" class="text-link" id="retry-path" hidden>Повторить загрузку</button>
+    <a class="text-link" id="connection-profile" href="{% url 'edit_profile' %}?section=settings" hidden>Заполнить профиль</a>
+  </div>
 </section>
 <div class="sky-bottom"><div class="sky-status"><output id="region-status" aria-live="polite"></output><button type="button" id="retry-sky" hidden>Повторить загрузку звёзд</button></div>
 <div class="sky-tools liquid" role="group" aria-label="Управление картой"><button id="overview">Вся карта</button>{% if has_profile %}<button id="center">К себе</button>{% endif %}<button id="zoom-out" aria-label="Отдалить">−</button><output id="scale" aria-label="Масштаб"></output><button id="zoom-in" aria-label="Приблизить">+</button></div></div>

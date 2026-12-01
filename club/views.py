@@ -21,6 +21,7 @@ from projects.recruitment import attach_project_cards, published_projects
 from . import galaxies
 from .forms import ProfileForm, ProjectForm
 from .imported_profile import aggregate_fields
+from .map_connections import find_connections, path_details
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
 from .search import published_profiles, search_context
@@ -98,6 +99,28 @@ def star_page(request, member):
 
 def positive_id(value):
     return int(value) if value.isascii() and value.isdecimal() and len(value) <= 18 else 0
+
+
+@member_only
+def map_connections(request, member):
+    kind = request.GET.get("type", "all")
+    distance = request.GET.get("distance", "1")
+    if kind not in {"all", "projects", "groups"} or distance not in {"1", "2", "3"}:
+        return HttpResponseBadRequest()
+    origin = published_profiles().filter(member=member).values_list("pk", flat=True).first()
+    if origin is None:
+        return JsonResponse({"needs_profile": True})
+    target = None
+    if "target" in request.GET:
+        target = positive_id(request.GET["target"])
+        if not published_profiles().filter(pk=target).exists():
+            return JsonResponse({}, status=404)
+        if target == origin:
+            target = None
+    result = find_connections(origin, kind, int(distance), target)
+    if target is not None:
+        result = path_details(result, member, kind)
+    return JsonResponse(result)
 
 
 @member_only

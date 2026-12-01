@@ -1,4 +1,4 @@
-function createStarCard(stage, selectProject) {
+function createStarCard(stage, selectProject, openCircle) {
   const card = document.getElementById("star-card");
   const link = card.querySelector(".card-profile");
   const projects = card.querySelector(".card-projects");
@@ -7,6 +7,8 @@ function createStarCard(stage, selectProject) {
   const cache = new Map();
   let selected, pinned, timer;
   const closeButton = card.querySelector(".card-close");
+  const circle = card.querySelector(".card-circle");
+  circle.onclick = openCircle;
 
   function close(focus = false) {
     clearTimeout(timer);
@@ -95,9 +97,8 @@ function createStarCard(stage, selectProject) {
     card.querySelector(".team-badge").hidden = true;
     projects.replaceChildren();
     relations.textContent = "Загружаем связи…";
-    const show = stage.dataset.mode === "connections";
-    connections.open = show;
-    card.classList.toggle("show-connections", show);
+    circle.hidden = !p.self;
+    connections.open = false;
     link.href = p.url;
     card.hidden = false;
     card.scrollTop = 0;
@@ -122,5 +123,5 @@ function createStarCard(stage, selectProject) {
     if (!card.contains(event.target) && !event.target.closest(".map-star")) close();
   });
   connections.addEventListener("toggle", place);
-  return {open, close, leave, place, showConnections(value) { connections.open = value; card.classList.toggle("show-connections", value); card.scrollTop = 0; place(); }};
+  return {open, close, leave, place};
 }

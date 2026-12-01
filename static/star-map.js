@@ -14,7 +14,11 @@
   const matchCount = document.getElementById("match-count");
   const notice = document.getElementById("region-status");
   const selfPointer = document.getElementById("self-pointer");
-  const card = createStarCard(stage, chooseProject);
+  const card = createStarCard(stage, chooseProject, () => {
+    choiceVersion++;
+    setOverlay("connections");
+    document.getElementById("connection-title").focus({preventScroll: true});
+  });
   const camera = {x: 0, y: 0, k: 1};
   const bounds = {w: Math.max(...sky.galaxies.map(g => g.x + g.w)), h: Math.max(...sky.galaxies.map(g => g.y + g.h))};
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
@@ -26,6 +30,7 @@
   const mast = document.querySelector(".mast");
   let headerHeight = mast.getBoundingClientRect().height;
   const locationProject = new URL(location.href).searchParams.get("project");
+  const network = createMapConnections(stage, stars, receive, invalidate, fitPath);
 
   function button(className, text) {
     const el = document.createElement("button");
@@ -125,6 +130,17 @@
     return {x: c.x, y: c.y};
   }
 
+  function starControls(el) {
+    if (overlay === "connections") {
+      el.setAttribute("aria-controls", "connection-panel");
+      el.removeAttribute("aria-haspopup");
+      el.removeAttribute("aria-expanded");
+    } else {
+      el.setAttribute("aria-controls", "star-card");
+      el.setAttribute("aria-haspopup", "dialog");
+      el.setAttribute("aria-expanded", "false");
+    }
+  }
   function receive(people) {
     for (const p of people) {
       const c = regions.get(p.region);
@@ -132,9 +148,7 @@
       const el = button("map-star " + (p.self ? "self" : p.region === sky.nearest ? "peer" : "other"), "");
       el.dataset.person = p.id;
       el.setAttribute("aria-label", [p.self ? "Вы · " + p.name : p.name, c.full].join(" · "));
-      el.setAttribute("aria-controls", "star-card");
-      el.setAttribute("aria-haspopup", "dialog");
-      el.setAttribute("aria-expanded", "false");
+      starControls(el);
       el.style.setProperty("--territory-hue", c.hue);
       el.style.setProperty("--star-size", (5 + (p.id * .618033989 % 1) * 4).toFixed(2) + "px");
       el.style.setProperty("--star-light", (.65 + (p.id * .414213562 % 1) * .35).toFixed(2));
@@ -151,8 +165,14 @@
       const item = {person: p, c, ...starPosition(p.id, c), el};
       stars.set(p.id, item);
       if (p.self) self = item;
-      el.onclick = event => { if (!event.detail || performance.now() > gestureEnded + 220) card.open(item, true); };
-      el.onpointerenter = event => { if (event.pointerType === "mouse" && !event.buttons) card.open(item, false); };
+      el.onclick = event => {
+        if (event.detail && performance.now() <= gestureEnded + 220) return;
+        if (overlay === "connections") network.select(item.person);
+        else card.open(item, true);
+      };
+      el.onpointerenter = event => {
+        if (overlay !== "connections" && event.pointerType === "mouse" && !event.buttons) card.open(item, false);
+      };
       el.onpointerleave = card.leave;
       el.hidden = true;
       layer.append(el);
@@ -223,7 +243,7 @@
     stage.classList.toggle("show-portraits", portraits);
     stage.dataset.mode = overlay;
     stage.classList.toggle("overlay-active", (overlay === "skills" && filtered) ||
-      (overlay === "projects" && Boolean(selectedProject)) || overlay === "opportunities");
+      (overlay === "projects" && Boolean(selectedProject)) || overlay === "opportunities" || overlay === "connections");
     const hudTop = headerHeight + (overlay === "overview" ? 0 : 54);
     const labels = [];
     for (const g of galaxies.values()) {
@@ -263,12 +283,14 @@
       }
       if (!visible) continue;
       item.el.classList.toggle("highlight", (showTeam && team.has(id)) ||
+        (overlay === "connections" && network.highlighted.has(id)) ||
         (overlay === "skills" && matches.has(id)) || (overlay === "opportunities" && item.person.available));
       item.el.classList.toggle("label-left", item.sx > w - (item === self ? 20 : 140));
       item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
         item.c.full, overlay === "opportunities" && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
+    if (overlay === "connections") network.draw(pen, w, hudTop);
     const project = index?.find(p => String(p.id) === selectedProject);
     const cluster = project && regions.get(project.region);
     if (showTeam && cluster) {
@@ -301,6 +323,14 @@
     jump.value = ""; notice.textContent = "";
     aim(bounds.w / 2, bounds.h / 2, fit);
     loader.focus(null, null);
+  }
+  function fitPath(items, panelTop) {
+    const x = items.map(s => s.x), y = items.map(s => s.y);
+    const left = Math.min(...x), right = Math.max(...x), top = Math.min(...y), bottom = Math.max(...y);
+    const usableTop = headerHeight + 54, usableBottom = panelTop;
+    const k = Math.max(.025, Math.min(camera.k, (w-64) / Math.max(1, right-left),
+      Math.max(1, usableBottom-usableTop-64) / Math.max(1, bottom-top)));
+    aim((left+right)/2, (top+bottom)/2 + (h-usableTop-usableBottom)/(2*k), k);
   }
   function focusGalaxy(g) {
     jump.value = "";
@@ -377,6 +407,11 @@
   }
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
+  stage.addEventListener("click", e => {
+    if (overlay !== "connections" || e.target.closest("button,a") || performance.now() <= gestureEnded + 220) return;
+    const p = point(e);
+    network.pickEdge(p.x, p.y);
+  });
   stage.addEventListener("wheel", e => {
     e.preventDefault(); const p = point(e); zoomTo(camera.k * (e.deltaY < 0 ? 1.16 : 1/1.16), p.x, p.y); prioritizeView();
   }, {passive:false});
@@ -415,6 +450,7 @@
   };
 
   function setOverlay(value) {
+    const changeControls = (overlay === "connections") !== (value === "connections");
     overlay = value;
     stage.dataset.mode = value;
     for (const button of modePicker.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === value));
@@ -424,7 +460,9 @@
     document.getElementById("opportunity-hint").hidden = value !== "opportunities";
     document.getElementById("connections-hint").hidden = value !== "connections";
     document.getElementById("retry-index").hidden = true;
-    card.showConnections(value === "connections");
+    card.close();
+    if (changeControls) for (const {el} of stars.values()) starControls(el);
+    network.toggle(value === "connections", self);
     loader.project(value === "projects" ? selectedProject : null);
     if (value === "projects" || value === "opportunities") loadIndex();
     const url = new URL(location.href);

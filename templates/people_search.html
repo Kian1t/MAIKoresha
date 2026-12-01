@@ -13,7 +13,12 @@
     <label id="project-control" hidden>Команда проекта<select id="project-jump"><option value="">Выберите проект</option></select></label>
     <div id="skill-status" hidden><output id="match-count" aria-live="polite"></output></div>
     <div id="opportunity-hint" hidden><span><b class="seeking-symbol">＋</b> Ищу команду</span><span><b class="opening-symbol">◇</b> Набор в проект</span></div>
-    <p id="connections-hint" hidden>Закройте панель и выберите человека. В карточке появятся ваши общие проекты и соавторы.</p>
+    <div id="connections-hint" hidden>
+      <label>Дистанция круга<select id="circle-distance"><option value="1">1 рукопожатие</option><option value="2">2 рукопожатия</option><option value="3">3 рукопожатия</option></select></label>
+      <label>Тип связи<select id="connection-type"><option value="all">Проекты и группы</option><option value="projects">Только проекты</option><option value="groups">Только группы</option></select></label>
+      <output id="connection-summary" aria-live="polite"></output>
+      <p>Нажмите свою звезду для просмотра круга или другую звезду для поиска пути. Сплошная линия означает общий проект, пунктир — группу в профилях.</p>
+    </div>
     <button type="button" id="retry-index" hidden>Повторить загрузку проектов</button>
   </div>
   {% endif %}
