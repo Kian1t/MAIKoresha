@@ -37,6 +37,9 @@ class AccountTests(TestCase):
         return self.client.post(reverse("login_code"), {"code": code})
 
     def enroll(self):
+        user = get_user_model().objects.create_user("existing-member", email=self.mai)
+        member = Membership.objects.create(user=user, is_active=True)
+        VerifiedEmail.objects.create(member=member, kind="mai", address=self.mai)
         self.assertRedirects(self.start(self.mai.upper()), reverse("login_code"))
         self.assertRedirects(self.finish(latest_code()), reverse("home"))
         return Membership.objects.get()
@@ -156,7 +159,7 @@ class AccountTests(TestCase):
         first.refresh_from_db()
         self.assertEqual(first.digest, "")
         self.assertNotEqual(self.client.session["login_code"], str(first.pk))
-        self.assertRedirects(self.finish(latest_code()), reverse("home"))
+        self.assertRedirects(self.finish(latest_code()), reverse("registration_method"))
 
     def test_mai_registration_without_invitation_requires_correct_code(self):
         self.assertNotContains(self.client.get(reverse("login")), "из приглашения")
@@ -169,10 +172,11 @@ class AccountTests(TestCase):
         self.assertFalse(get_user_model().objects.exists())
         self.assertFalse(Membership.objects.exists())
         self.assertFalse(VerifiedEmail.objects.exists())
-        self.assertRedirects(self.finish(code), reverse("home"))
+        self.assertRedirects(self.finish(code), reverse("registration_method"))
         member = Membership.objects.get(is_active=True)
         self.assertTrue(member.emails.filter(kind="mai", address=self.mai).exists())
-        self.assertEqual(int(self.client.session["_auth_user_id"]), member.user_id)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.client.session["registration_member"], member.pk)
 
     def test_new_email_outside_mai_cannot_register_at_either_step(self):
         for address in ("outside@example.org", "outside@sub.mai.education"):

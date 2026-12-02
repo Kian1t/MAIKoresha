@@ -56,7 +56,7 @@ class MailWorkerTests(TestCase):
         self.assertFalse(MailDelivery.objects.exists())
         code = re.search(r"\b\d{6}\b", mail.outbox[0].body).group()
         self.client.post(reverse("login_code"), {"code": code})
-        self.assertIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.client.session["registration_member"], Membership.objects.get().pk)
         self.assertEqual(EmailCode.objects.get().digest, "")
 
     def test_reissue_expiry_and_ineligible_address(self):
