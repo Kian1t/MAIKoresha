@@ -1,0 +1,8 @@
+<div class="auth-providers">
+  <form method="post" action="{% if registering %}{% url 'github_register' %}{% else %}{% url 'github_login' %}{% endif %}">{% csrf_token %}
+    <button class="button outline">{% include "provider_mark.html" with key="github" %}{% if registering %}Зарегистрироваться{% else %}Войти{% endif %} через GitHub</button>
+  </form>
+  <form method="post" action="{% if registering %}{% url 'telegram_register' %}{% else %}{% url 'telegram_login' %}{% endif %}">{% csrf_token %}
+    <button class="button outline">{% include "provider_mark.html" with key="telegram" %}{% if registering %}Зарегистрироваться{% else %}Войти{% endif %} через Telegram</button>
+  </form>
+</div>

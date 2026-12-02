@@ -1,0 +1,19 @@
+{% extends "auth_layout.html" %}
+{% load static %}
+{% block auth_head %}<script defer src="{% static 'registration-groups.js' %}"></script>{% endblock %}
+{% block title %}Имя и учебная группа · Мои кореша{% endblock %}
+{% block auth_header %}<h1>Имя и учебная группа</h1><p>Укажите группу, в которой учитесь. Почтовый код подтверждает владение адресом МАИ.</p>{% endblock %}
+{% block auth_content %}
+<form method="post">{% csrf_token %}{% include "auth_fields.html" %}
+  <button type="submit" class="button">Перейти на карту</button>
+</form>
+{{ directory|json_script:"registration-groups" }}
+<details{% if missing.errors %} open{% endif %}>
+  <summary class="text-link">Моей группы нет в списке</summary>
+  <p>Укажите курс и полный код. Администратор сверит группу с расписанием. Вы сможете вернуться сюда и закончить регистрацию.</p>
+  <form method="post">{% csrf_token %}{% include "auth_fields.html" with form=missing %}
+    <button class="button outline" name="report_missing" value="1">Сообщить о группе</button>
+  </form>
+</details>
+{% if requested_group %}<p role="status">Запрос на проверке: {{ requested_group }}.</p>{% endif %}
+{% endblock %}

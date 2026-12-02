@@ -3,14 +3,15 @@ from ipaddress import ip_address
 from django import forms
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .email_codes import CodeError, consume, institution_email, issue
+from .email_codes import LIFETIME, CodeError, consume, institution_email, issue
 from .models import EmailCode, Membership
+from .signin import enter_account, pending_member, registration_page
 from .views import member_only
 
 
@@ -29,30 +30,55 @@ class CodeForm(forms.Form):
     )
 
 
-def begin(request, address, purpose, member):
+def client_source(request):
     source = request.META.get("REMOTE_ADDR", "")
     if settings.TRUST_PROXY and request.headers.get("X-Real-IP"):
         try:
             source = str(ip_address(request.headers["X-Real-IP"]))
         except ValueError:
             pass
-    key = issue(address, purpose, source, member)
+    return source
+
+
+def begin(request, address, purpose, member):
+    key = issue(address, purpose, client_source(request), member)
     request.session[purpose + "_code"] = key
+
+
+def resend(request, challenge, member, route):
+    try:
+        begin(request, challenge.address, challenge.purpose, member)
+        messages.info(request, "Запрошен новый код.")
+    except CodeError as exc:
+        messages.error(request, str(exc))
+    return redirect(route)
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
-def entrance(request):
+def entrance(request, registering=False):
     if request.user.is_authenticated:
         return redirect("account")
+    member = pending_member(request) if registering else None
+    if member:
+        return registration_page(member, personal_code=request.session.get("register_code"))
+    if (registering and request.method == "GET" and not request.GET.get("change")
+            and request.session.get("code_start") == "register"
+            and EmailCode.objects.filter(pk=request.session.get("login_code"), created__gt=timezone.now() - LIFETIME).exists()):
+        return redirect("login_code")
     form = EmailForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
-        try:
-            begin(request, form.cleaned_data["email"], "login", None)
-            return redirect("login_code")
-        except CodeError as exc:
-            form.add_error(None, str(exc))
-    return render(request, "entrance.html", {"form": form, "domain": settings.MAI_EMAIL_DOMAIN})
+        address = form.cleaned_data["email"]
+        if registering and not institution_email(address):
+            form.add_error("email", f"Введите адрес @{settings.MAI_EMAIL_DOMAIN}.")
+        else:
+            try:
+                begin(request, address, "login", None)
+                request.session["code_start"] = "register" if registering else "login"
+                return redirect("login_code")
+            except CodeError as exc:
+                form.add_error(None, str(exc))
+    return render(request, "entrance.html", {"form": form, "domain": settings.MAI_EMAIL_DOMAIN, "registering": registering})
 
 
 @member_only
@@ -101,7 +127,7 @@ def backup_start(request, member):
 
 
 def verify(request, purpose, member=None):
-    start = "login" if purpose == "login" else "account_settings"
+    start = request.session.get("code_start", "login") if purpose == "login" else "account_settings"
     route = "login_code" if purpose == "login" else "backup_code"
     key = purpose + "_code"
     challenge = EmailCode.objects.filter(pk=request.session.get(key), purpose=purpose).first()
@@ -109,26 +135,20 @@ def verify(request, purpose, member=None):
         return redirect(start)
     form = CodeForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and request.POST.get("resend"):
-        try:
-            begin(request, challenge.address, purpose, member)
-            messages.info(request, "Запрошен новый код.")
-            return redirect(route)
-        except CodeError as exc:
-            messages.error(request, str(exc))
-            return redirect(route)
+        return resend(request, challenge, member, route)
     elif request.method == "POST" and form.is_valid():
         user = consume(challenge.pk, purpose, form.cleaned_data["code"], member)
         if user:
             request.session.pop(key, None)
             if purpose == "login":
-                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-                return redirect("home")
+                return enter_account(request, user.membership)
             else:
                 messages.success(request, "Личная почта подтверждена. Теперь по ней можно войти.")
             return redirect("account_settings")
         form.add_error("code", "Код неверен или больше не действует. Можно запросить новый.")
     return render(request, "mail_code.html", {
         "form": form, "address": challenge.address, "backup": purpose == "backup", "start": start,
+        "mai_mail": institution_email(challenge.address),
     })
 
 

@@ -2,12 +2,19 @@ from django.contrib import admin
 from django.contrib.auth.views import LogoutView
 from django.urls import include, path
 
-from club import accounts, connections
+from club import accounts, connections, passwords, registration
 from club.models import LinkedAccount
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("register/", accounts.entrance, {"registering": True}, name="register"),
+    path("register/method/", registration.method, name="registration_method"),
+    path("register/email/", registration.confirm_personal, name="registration_email"),
+    path("register/profile/", registration.profile, name="registration_profile"),
     path("login/", accounts.entrance, name="login"),
+    path("login/password/", passwords.password_login, name="password_login"),
+    path("login/recover/", passwords.reset_start, name="reset_start"),
+    path("login/recover/code/", passwords.reset_finish, name="reset_finish"),
     path("login/code/", accounts.login_code, name="login_code"),
     path("account/", accounts.account_settings, name="account"),
     path("account/settings/", accounts.account_settings, name="account_settings"),
@@ -20,6 +27,10 @@ urlpatterns = [
 ]
 
 for provider in LinkedAccount.Provider.values:
+    if provider in ("github", "telegram"):
+        for intent in ("login", "register"):
+            urlpatterns.append(path(f"{intent}/{provider}/", connections.public_connect,
+                                    {"provider": provider, "intent": intent}, name=f"{provider}_{intent}"))
     for action in (connections.connect, connections.callback, connections.disconnect, connections.visibility):
         urlpatterns.append(path(f"account/{provider}/{action.__name__}/", action,
                                 {"provider": provider}, name=f"{provider}_{action.__name__}"))

@@ -1,0 +1,10 @@
+{% extends "auth_layout.html" %}
+{% block title %}Способ регистрации · Мои кореша{% endblock %}
+{% block auth_header %}<h1>Выберите способ регистрации</h1>{% endblock %}
+{% block auth_content %}
+<form method="post">{% csrf_token %}
+  <h2>Обычная регистрация</h2>{% include "auth_fields.html" %}
+  <button class="button">Зарегистрироваться</button>
+</form>
+{% include "auth_providers.html" with registering=True %}
+{% endblock %}

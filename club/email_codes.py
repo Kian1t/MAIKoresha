@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
@@ -42,7 +42,7 @@ def delivery_code(challenge):
 
 
 def send_code(challenge):
-    action = "входа в клуб" if challenge.purpose == "login" else "привязки личной почты"
+    action = {"login": "входа в клуб", "reset": "восстановления пароля"}.get(challenge.purpose, "привязки личной почты")
     if not send_mail(
         f"Мои кореша — код для {action}",
         f"Ваш код для {action}: {delivery_code(challenge)}\nОн действует 10 минут с момента запроса. Введите его в том же браузере.",
@@ -69,9 +69,12 @@ def issue(address, purpose, source, member=None):
         if purpose == "login":
             member = identity.member if identity else None
             deliver = (member.is_active and member.user.is_active) if member else institution_email(address)
+        elif purpose == "reset":
+            member = identity.member if identity and identity.kind == "personal" else None
+            deliver = member and member.is_active and member.user.is_active
         else:
             deliver = not institution_email(address) and (identity is None or identity.member_id == member.pk)
-            EmailCode.objects.filter(member=member, purpose="backup").update(digest="")
+            EmailCode.objects.filter(member=member, purpose=purpose).update(digest="")
         EmailCode.objects.filter(address=address, purpose=purpose).update(digest="")
         challenge = EmailCode(address=address, purpose=purpose, member=member, source=source)
         challenge.digest = code_digest(challenge, delivery_code(challenge)) if deliver else ""
@@ -135,7 +138,7 @@ def consume(challenge_id, purpose, code, member=None):
     with transaction.atomic():
         challenge = EmailCode.objects.select_for_update().filter(pk=challenge_id, purpose=purpose).first()
         if (not challenge or not challenge.digest or challenge.created <= timezone.now() - LIFETIME
-                or challenge.attempts >= 5 or (purpose == "backup" and challenge.member_id != member.pk)):
+                or challenge.attempts >= 5 or (purpose in {"backup", "register"} and challenge.member_id != member.pk)):
             return None
         if not constant_time_compare(challenge.digest, code_digest(challenge, code)):
             challenge.attempts += 1
@@ -143,12 +146,12 @@ def consume(challenge_id, purpose, code, member=None):
             return None
         challenge.digest = ""
         challenge.save(update_fields=["digest"])
-        identity = VerifiedEmail.objects.filter(address=challenge.address).first()
+        identity = VerifiedEmail.objects.select_for_update().filter(address=challenge.address).first()
         if purpose == "login" and challenge.member_id is None:
             if identity or not institution_email(challenge.address):
                 return None
             user = get_user_model().objects.create_user(username=uuid.uuid4().hex, email=challenge.address)
-            member = Membership.objects.create(user=user, is_active=True)
+            member = Membership.objects.create(user=user, is_active=True, registration_step=Membership.Step.METHOD)
             VerifiedEmail.objects.create(member=member, kind="mai", address=challenge.address)
             return user
         active = Membership.objects.select_related("user").filter(
@@ -156,9 +159,16 @@ def consume(challenge_id, purpose, code, member=None):
         ).first()
         if not active:
             return None
+        if purpose == "reset":
+            return active.user if identity and identity.kind == "personal" and identity.member_id == active.pk else None
         if purpose == "login":
             return active.user if identity and identity.member_id == active.pk else None
         if identity and identity.member_id != active.pk:
             return None
-        VerifiedEmail.objects.update_or_create(member=active, kind="personal", defaults={"address": challenge.address})
+        try:
+            with transaction.atomic():
+                VerifiedEmail.objects.update_or_create(member=active, kind="personal", defaults={"address": challenge.address})
+        except IntegrityError:
+            # A different membership confirmed this address concurrently.
+            return None
         return active.user

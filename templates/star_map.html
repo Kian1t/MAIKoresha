@@ -13,6 +13,10 @@
 <script defer src="{% static 'star-map.js' %}?v=continuous-stars"></script>
 {% endblock %}
 {% block people_content %}
+{% if welcome %}<aside class="notices welcome-note" role="status">Добро пожаловать на карту!
+  {% if welcome_services %}В профиле можно подключить {{ welcome_services|join:", " }}.{% endif %}
+  <a class="text-link" href="{% url 'edit_profile' %}?section=settings">Заполнить профиль</a>
+</aside>{% endif %}
 <section class="observatory" aria-labelledby="map-title"{% if people_view == "directory" %} hidden{% endif %}>
 <h1 id="map-title" class="visually-hidden">Карта участников</h1>
 <div class="active-map-mode liquid" hidden><output id="active-mode-label" aria-live="polite"></output><button type="button" id="reset-map-mode" aria-label="Сбросить выделение">×</button></div>

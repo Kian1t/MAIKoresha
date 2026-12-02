@@ -84,7 +84,7 @@ elif DB_ENGINE == "sqlite":
     }}
 else:
     raise ImproperlyConfigured("CLUB_DB_ENGINE must be sqlite or postgresql.")
-LOGIN_URL = "login"
+LOGIN_URL = "register"
 CLUB_PUBLIC_URL = os.getenv("CLUB_PUBLIC_URL", "").rstrip("/")
 LOGIN_REDIRECT_URL = "home"
 if DEMO_MODE:

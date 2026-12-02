@@ -82,6 +82,10 @@ def home(request, member):
         context["people"] = [galaxies.star(row["person"], member) for row in context["matches"]] if context["filtered"] else []
         context["matches_script"] = json_script(context["people"], "map-matches", encoder=galaxies.MapJSONEncoder)
         return render(request, "star_results.html", context)
+    if request.session.pop("welcome_member", None) == member.pk:
+        linked = set(member.linked_accounts.values_list("provider", flat=True))
+        context["welcome"] = True
+        context["welcome_services"] = [LinkedAccount.Provider(key).label for key in ("hh", "telegram", "github") if key not in linked]
     sky = galaxies.first_sky(member)
     context.update(sky=sky, sky_script=json_script(sky, "galaxy-map", encoder=galaxies.MapJSONEncoder),
                    has_profile=any(p["self"] for p in sky["people"]), defer_catalog=True)

@@ -1,14 +1,19 @@
-{% extends "base.html" %}
-{% block title %}Вход в клуб · Мои кореша{% endblock %}
-{% block content %}
-<section class="hero front">
-  
-  <div class="hero-copy"><h1>Свои люди<br><em>в МАИ.</em></h1>
-    <p>Найдите маёвца по навыку, посмотрите его работу и узнайте, с чем ему написать.</p>
-  </div>
-</section>
-{% if denied %}<section class="entry-panel"><div><h2>Доступ к клубу закрыт</h2><p>Доступ для этого аккаунта отключён.</p></div>{% if request.resolver_match.url_name == 'account' or request.resolver_match.url_name == 'account_settings' %}{% include "logout_form.html" %}{% endif %}</section>
-{% else %}<section class="entry-panel"><div><h2>Вход в клуб</h2><p class="muted">Введите почту @{{ domain }} или личную почту, которую вы уже подтвердили в аккаунте.</p></div>
-<form method="post">{% csrf_token %}{{ form.non_field_errors }}<div class="field">{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</div>
-<button type="submit" class="button">Получить код</button></form></section>{% endif %}
+{% extends "auth_layout.html" %}
+{% block title %}{% if registering %}Введите почту МАИ{% else %}Вход в клуб{% endif %} · Мои кореша{% endblock %}
+{% block auth_header %}
+  {% if denied %}<h1>Доступ к клубу закрыт</h1>
+  {% elif registering %}<h1>Введите почту МАИ</h1><p>Используйте свой адрес @{{ domain }}.</p>
+  {% else %}<h1>Вход в клуб</h1><p>Получите код на почту МАИ или на подтверждённую личную почту.</p>{% endif %}
+{% endblock %}
+{% block auth_content %}
+{% if denied %}<p>Доступ для этого аккаунта отключён.</p>{% include "logout_form.html" %}
+{% else %}
+<form method="post">{% csrf_token %}{% include "auth_fields.html" %}
+  <button type="submit" class="button">Получить код</button>
+</form>
+{% if registering %}{% include "open_mai_mail.html" %}<a class="text-link" href="{% url 'login' %}">Уже есть аккаунт? Войти</a>
+{% else %}<a class="text-link" href="{% url 'password_login' %}">Войти по личной почте и паролю</a>
+{% include "auth_providers.html" %}
+<a class="text-link" href="{% url 'register' %}">Создать аккаунт</a>{% endif %}
+{% endif %}
 {% endblock %}
