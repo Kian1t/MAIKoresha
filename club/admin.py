@@ -5,6 +5,7 @@ from django.utils.text import slugify
 from .models import Contribution, LinkedAccount, Membership, PilotInvitation, Profile, Project, Skill, SkillSuggestion, VerifiedEmail
 from .recruiting import skill_key
 from .forms import ProfileForm
+from .models import GroupDirectoryEntry
 
 
 admin.site.site_header = "Мои кореша · Управление клубом"
@@ -19,14 +20,21 @@ class InvitationAdmin(admin.ModelAdmin):
 
 @admin.register(Membership)
 class MembershipAdmin(admin.ModelAdmin):
-    fields = ["user", "is_active"]
+    fields = ["user", "is_active", "registration_step", "requested_group"]
     list_display = ["user", "is_active"]
-    list_filter = ["is_active"]
-    search_fields = ["user__username", "emails__address", "profile__name"]
-    readonly_fields = ["user"]
+    list_filter = ["is_active", "registration_step", ("requested_group", admin.EmptyFieldListFilter)]
+    search_fields = ["user__username", "emails__address", "profile__name", "requested_group"]
+    readonly_fields = ["user", "registration_step", "requested_group"]
 
     def has_add_permission(self, request):
         return False
+
+
+@admin.register(GroupDirectoryEntry)
+class GroupDirectoryAdmin(admin.ModelAdmin):
+    list_display = ["code", "course", "source"]
+    list_filter = ["course"]
+    search_fields = ["code"]
 
 
 class IdentityAdmin(admin.ModelAdmin):

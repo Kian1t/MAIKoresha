@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.apps import apps
 from django.conf import settings
+from django.contrib.auth.management import create_permissions
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, connection, connections, models, transaction
@@ -15,7 +16,9 @@ from django.db.migrations.recorder import MigrationRecorder
 ARCHIVE = "projects_application_archive"
 LEDGER = "club_sqlite_import"
 THUMBNAIL_LEASE = ("club", "0021_thumbnail_lease")
+REGISTRATION = ("club", "0022_registration")
 BASELINE = {
+    "club_groupdirectoryentry": ("course", "code", "source"),
     "club_skill": ("slug", "name", "category"),
     "django_content_type": ("app_label", "model"),
     "auth_permission": ("content_type__app_label", "content_type__model", "codename", "name"),
@@ -57,13 +60,17 @@ def check_empty(tables):
 
 def check_source(source, tables):
     names = set(source.introspection.table_names())
-    if names - {ARCHIVE, "django_migrations"} != set(tables):
-        raise CommandError("Snapshot tables differ from this release.")
     source_history = set(MigrationRecorder(source).applied_migrations())
     target_history = set(MigrationRecorder(connection).applied_migrations())
-    if source_history - target_history or target_history - source_history - {("club", "0020_postgresql"), THUMBNAIL_LEASE}:
+    if source_history - target_history or target_history - source_history - {("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION}:
         raise CommandError("Source and destination migration histories do not match this release.")
     missing_columns = {"club_cachedthumbnail": ("loading",)} if THUMBNAIL_LEASE not in source_history else {}
+    new_tables = set()
+    if REGISTRATION not in source_history:
+        missing_columns["club_membership"] = ("registration_step", "requested_group")
+        new_tables = {"club_passwordloginattempt", "club_groupdirectoryentry"}
+    if names - {ARCHIVE, "django_migrations"} != set(tables) - new_tables:
+        raise CommandError("Snapshot tables differ from this release.")
     with source.cursor() as cur:
         cur.execute("PRAGMA integrity_check")
         if cur.fetchall() != [("ok",)]:
@@ -72,11 +79,13 @@ def check_source(source, tables):
         if cur.fetchone():
             raise CommandError("Source contains a broken foreign key.")
         for table, model in tables.items():
+            if table in new_tables:
+                continue
             cur.execute(f'PRAGMA table_info("{table}")')
             expected = {f.column for f in model._meta.local_concrete_fields}.difference(missing_columns.get(table, ()))
             if {r[1] for r in cur.fetchall()} != expected:
                 raise CommandError(f"Snapshot columns differ for {table}.")
-    return ARCHIVE in names, missing_columns
+    return ARCHIVE in names, missing_columns, new_tables
 
 
 def transfer_table(model, src, dst, missing=()):
@@ -168,7 +177,7 @@ class Command(BaseCommand):
             with sqlite_connection("snapshot", path.resolve().as_uri() + "?mode=ro") as source:
                 with transaction.atomic(using="snapshot"), transaction.atomic(), connection.cursor() as cur:
                     tables = catalog()
-                    has_archive, missing = check_source(source, tables)
+                    has_archive, missing, new_tables = check_source(source, tables)
                     names = ", ".join(connection.ops.quote_name(t) for t in sorted({*tables, ARCHIVE, LEDGER}))
                     cur.execute(f"LOCK TABLE {names} IN ACCESS EXCLUSIVE MODE")
                     for table in (ARCHIVE, LEDGER):
@@ -177,14 +186,17 @@ class Command(BaseCommand):
                             raise CommandError("Destination already populated.")
                     check_empty(tables)
                     cur.execute("SET CONSTRAINTS ALL DEFERRED")
-                    for table in BASELINE:
+                    for table in BASELINE.keys() - new_tables:
                         cur.execute(f'DELETE FROM "{table}"')
                     counts = {table: transfer_table(model, "snapshot", "default", missing.get(table, ()))
-                              for table, model in tables.items()}
+                              for table, model in tables.items() if table not in new_tables}
                     if has_archive:
                         counts[ARCHIVE] = transfer_archive(source, connection)
                     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
-                    reset_sequences(cur, source, tables)
+                    reset_sequences(cur, source, {t: m for t, m in tables.items() if t not in new_tables})
+                    if new_tables:
+                        # The older snapshot predates the new admin content types and permissions.
+                        create_permissions(apps.get_app_config("club"), verbosity=0)
                     cur.execute(f"INSERT INTO {LEDGER} (instance, digest) VALUES (%s,%s)", [instance, digest])
         except (OSError, ValueError, DatabaseError) as error:
             raise CommandError(f"Import failed ({type(error).__name__}); no data committed.") from None

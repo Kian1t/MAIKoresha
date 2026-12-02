@@ -29,6 +29,13 @@ class Membership(models.Model):
     """An active row admits this user to the MAI pilot."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     is_active = models.BooleanField(default=False)
+    class Step(models.TextChoices):
+        COMPLETE = "complete", "Регистрация завершена"
+        METHOD = "method", "Выбор способа регистрации"
+        PROFILE = "profile", "Имя и учебная группа"
+
+    registration_step = models.CharField(max_length=8, choices=Step.choices, default=Step.COMPLETE, editable=False)
+    requested_group = models.CharField("Запрос на добавление группы", max_length=80, blank=True)
     show_github = models.BooleanField("Показывать GitHub", default=True)
     show_hh = models.BooleanField("Показывать hh.ru", default=True)
     show_telegram = models.BooleanField("Показывать Telegram", default=False)
@@ -83,6 +90,34 @@ class Membership(models.Model):
     class Meta:
         verbose_name = "участник"
         verbose_name_plural = "участники"
+
+
+class GroupDirectoryEntry(models.Model):
+    COURSES = [(n, str(n)) for n in range(1, 5)]
+    course = models.PositiveSmallIntegerField("Курс", choices=COURSES)
+    code = models.CharField("Полный код группы", max_length=64, unique=True)
+    source = models.URLField("Источник")
+
+    def clean(self):
+        info = parse_group(self.code)
+        if info and info.course != self.course:
+            raise ValidationError({"course": "Курс не соответствует коду группы."})
+        if info:
+            self.code = info.code
+
+    def __str__(self):
+        return self.code
+
+    class Meta:
+        ordering = ["course", "code"]
+        verbose_name = "учебная группа"
+        verbose_name_plural = "справочник учебных групп"
+
+
+class PasswordLoginAttempt(models.Model):
+    address_key = models.CharField(max_length=64, db_index=True)
+    source = models.CharField(max_length=64, db_index=True)
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
 
 
 class VerifiedEmail(models.Model):
