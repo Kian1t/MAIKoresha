@@ -45,7 +45,8 @@ class AccountTests(TestCase):
         return Membership.objects.get()
 
     def link_backup(self, address):
-        self.assertRedirects(self.client.post(reverse("backup_start"), {"email": address}), reverse("backup_code"))
+        self.assertRedirects(self.client.post(reverse("backup_start"), {"email": address}), reverse("backup_reauth"))
+        self.assertRedirects(self.client.post(reverse("backup_reauth"), {"code": latest_code()}), reverse("backup_code"))
         self.assertRedirects(self.client.post(reverse("backup_code"), {"code": latest_code()}), reverse("account_settings"))
 
     def test_backup_recovers_original_member_and_profile(self):
@@ -108,6 +109,8 @@ class AccountTests(TestCase):
         member = self.enroll()
         self.link_backup("old@example.org")
         self.client.post(reverse("backup_start"), {"email": "new@example.org"})
+        self.assertEqual(mail.outbox[-1].to, ["old@example.org"])
+        self.client.post(reverse("backup_reauth"), {"code": latest_code()})
         replacement = latest_code()
         self.assertTrue(member.emails.filter(address="old@example.org").exists())
         EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
@@ -207,7 +210,7 @@ class AccountTests(TestCase):
         EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
         self.start(self.mai)
         self.start("backup@example.org")
-        self.assertEqual(len(mail.outbox), 3)
+        self.assertEqual(len(mail.outbox), 4)
 
     def test_personal_email_conflict_and_school_address_rejected(self):
         member = self.enroll()
@@ -216,7 +219,8 @@ class AccountTests(TestCase):
         result = self.client.post(reverse("backup_start"), {"email": self.mai})
         self.assertContains(result, "за пределами")
         self.client.post(reverse("backup_start"), {"email": "taken@example.org"})
-        self.assertEqual(len(mail.outbox), 1)
+        self.client.post(reverse("backup_reauth"), {"code": latest_code()})
+        self.assertEqual([message.to for message in mail.outbox], [[self.mai], [self.mai]])
         self.assertFalse(member.emails.filter(kind="personal").exists())
 
     def test_smtp_failure_and_unknown_personal_email_show_same_login_step(self):

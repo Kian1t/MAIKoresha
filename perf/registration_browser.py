@@ -5,6 +5,8 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.core import mail
 from django.http import HttpResponse
@@ -14,6 +16,7 @@ from django.utils.html import format_html
 from playwright.sync_api import expect, sync_playwright
 
 from club import providers
+from club.models import Membership, Profile, VerifiedEmail
 from config.urls import urlpatterns as production_urls
 
 
@@ -40,15 +43,106 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
     # Include the release's FK-linked application archive in PostgreSQL's test flush.
     available_apps = [config.name for config in apps.get_app_configs()]
 
-    def submit_mail_code(self, page, address):
+    def submit_mail_code(self, page, address, action="Подтвердить почту"):
         expect(page.get_by_label("Код из письма")).to_have_attribute("inputmode", "numeric")
         self.assertEqual(mail.outbox[-1].to, [address.lower()])
         code = re.search(r"\b\d{6}\b", mail.outbox[-1].body).group()
         page.get_by_label("Код из письма").fill(code)
-        page.get_by_role("button", name="Подтвердить почту").click()
+        page.get_by_role("button", name=action).click()
 
     def fits(self, page):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def password_lifecycle(self, page, personal, initial):
+        url = self.live_server_url
+        page.goto(url + reverse("account_settings"))
+        page.get_by_role("link", name="Сменить пароль").click()
+        self.fits(page)
+        changed = "Листва вдоль дальней дороги 85"
+        recovered = "  Фонарь у старого маяка 75 🌙  "
+        page.locator("[name=old_password]").fill(initial)
+        page.locator("[name=new_password1]").fill(changed)
+        page.locator("[name=new_password2]").fill(changed)
+        page.get_by_role("button", name="Сохранить пароль").click()
+        expect(page).to_have_url(url + reverse("account_settings"))
+        page.context.clear_cookies()
+        page.goto(url)
+        page.get_by_label("Почта").fill(personal)
+        page.get_by_label("Пароль").fill(initial)
+        page.get_by_role("button", name="Войти", exact=True).click()
+        expect(page.get_by_text("Неверная личная почта или пароль.")).to_be_visible()
+        expect(page.get_by_label("Почта")).to_have_value(personal)
+        expect(page.get_by_label("Пароль")).to_have_value("")
+        page.get_by_label("Пароль").fill(changed)
+        page.get_by_role("button", name="Войти", exact=True).click()
+        expect(page).to_have_url(url + "/")
+        previous_session = page.context.storage_state()
+        page.context.clear_cookies()
+        page.goto(url)
+        page.get_by_label("Почта").fill(personal)
+        page.get_by_role("link", name="Забыли пароль?").click()
+        page.get_by_label("Подтверждённая личная почта").fill(personal)
+        page.get_by_role("button", name="Получить код").click()
+        self.fits(page)
+        self.submit_mail_code(page, personal, "Подтвердить код")
+        self.fits(page)
+        page.locator("[name=new_password1]").fill(recovered)
+        page.locator("[name=new_password2]").fill(recovered)
+        page.get_by_role("button", name="Сохранить пароль").click()
+        expect(page).to_have_url(url + reverse("login"))
+        with page.context.browser.new_context(storage_state=previous_session) as old:
+            stale = old.new_page()
+            stale.goto(url)
+            expect(stale.get_by_role("heading", name="Вход", exact=True)).to_be_visible()
+        page.get_by_label("Почта").fill(personal)
+        page.get_by_label("Пароль").fill(recovered)
+        page.get_by_role("button", name="Войти", exact=True).click()
+        expect(page).to_have_url(url + "/")
+        for secret in (initial, changed, recovered):
+            self.assertNotIn(secret, page.url)
+            self.assertFalse(page.evaluate("(s) => [localStorage,sessionStorage].some(v => JSON.stringify(v).includes(s))", secret))
+
+    def legacy_logins(self, context, width):
+        page = context.new_page()
+        mai = f"alumni-{width}@mai.education"
+        for address in (mai, f"alumni-{width}@example.org"):
+            context.clear_cookies()
+            page.goto(self.live_server_url)
+            page.get_by_label("Почта").fill(address)
+            if address == mai:
+                page.get_by_role("button", name="Получить код").click()
+                self.submit_mail_code(page, mai)
+            else:
+                page.get_by_label("Пароль").fill("old-pass")
+                page.get_by_role("button", name="Войти", exact=True).click()
+            expect(page).to_have_url(self.live_server_url + "/")
+            page.goto(self.live_server_url + "/me/")
+            expect(page.locator('[name="name"]')).to_have_value(f"Выпускник {width}")
+
+    def passwordless_login(self, page, mai, personal):
+        url = self.live_server_url
+        page.goto(url + reverse("account_settings"))
+        page.get_by_label("Личная почта", exact=True).fill(personal)
+        page.get_by_role("button", name="Отправить код подтверждения").click()
+        self.submit_mail_code(page, mai)
+        self.submit_mail_code(page, personal)
+        page.context.clear_cookies()
+        page.goto(url)
+        page.get_by_label("Почта").fill(personal)
+        page.get_by_role("button", name="Войти по коду", exact=True).click()
+        self.submit_mail_code(page, personal)
+        expect(page).to_have_url(url + "/")
+        page.goto(url + reverse("change_password"))
+        page.get_by_role("button", name="Получить код").click()
+        self.submit_mail_code(page, personal, "Подтвердить код")
+        value = "Первый пароль для личной почты 12"
+        page.locator("[name=new_password1]").fill(value)
+        page.locator("[name=new_password2]").fill(value)
+        page.get_by_role("button", name="Сохранить пароль").click()
+        page.get_by_label("Почта").fill(personal)
+        page.get_by_label("Пароль").fill(value)
+        page.get_by_role("button", name="Войти", exact=True).click()
+        expect(page).to_have_url(url + "/")
 
     def run_path(self, ctx, method, width):
         page = ctx.new_page()
@@ -61,14 +155,22 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         password = "Local-fixture-Password-27"
         url = self.live_server_url
         page.goto(url)
-        expect(page.get_by_role("img", name="MyEducation")).to_be_visible()
+        logo = page.get_by_role("img", name="Мои кореша")
+        expect(logo).to_be_visible()
+        expect(page.locator('img[src$="/koresha-logo.webp"]')).to_have_count(1)
+        self.assertTrue(logo.evaluate("(el) => el.complete && el.naturalWidth > 0"))
         expect(page.get_by_role("heading", name="Вход", exact=True)).to_be_visible()
         self.fits(page)
         expect(page.get_by_label("Пароль")).to_be_hidden()
-        page.get_by_label("Почта").fill("student@gmail.com")
+        field = page.get_by_label("Почта")
+        field.focus()
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=url)
+        page.evaluate("navigator.clipboard.writeText('student@gmail.com')")
+        page.keyboard.press("Control+v")
         expect(page.get_by_label("Пароль")).to_be_visible()
         page.get_by_label("Пароль").fill("previously entered")
-        page.get_by_label("Почта").fill(f"code-{name}@MAI.EDUCATION")
+        # A browser restoring a form may set the value without an input event.
+        field.evaluate("(el, val) => { el.value = val; window.dispatchEvent(new Event('pageshow')); }", f"code-{name}@MAI.EDUCATION")
         expect(page.get_by_label("Пароль")).to_be_hidden()
         expect(page.get_by_label("Пароль")).to_have_value("")
         if method == "password":
@@ -145,15 +247,26 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         expect(page).to_have_url(url + "/")
         page.goto(url + "/me/")
         expect(page.locator('[name="name"]')).to_have_value("Анна " + name)
+        if method == "password":
+            self.password_lifecycle(page, personal, password)
+        elif method == "GitHub":
+            self.passwordless_login(page, address, personal)
         self.assertEqual(errors, [])
 
     def test_registration_and_returning_login(self):
         # A distinct origin exercises the actual browser redirect and session-cookie boundary.
         provider_origin = self.live_server_url.replace("://localhost:", "://127.0.0.1:")
         urls = {key: provider_origin + "/test-provider/" + key + "/" for key in ("github", "telegram")}
+        sizes = ((390, 844), (1440, 900))
+        for width, _ in sizes:
+            user = get_user_model().objects.create(username=f"alumni-{width}", password=make_password("old-pass", hasher="pbkdf2_sha256"))
+            member = Membership.objects.create(user=user, is_active=True)
+            Profile.objects.create(member=member, name=f"Выпускник {width}", study_group="М8О-103БВ-26")
+            for kind, domain in (("mai", "mai.education"), ("personal", "example.org")):
+                VerifiedEmail.objects.create(member=member, kind=kind, address=f"alumni-{width}@{domain}")
         with patch.dict(providers.AUTHORIZE_URLS, urls), sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("PERF_BROWSER_CHANNEL") or None, headless=True)
-            for width, height in ((390, 844), (1440, 900)):
+            for width, height in sizes:
                 for method in ("password", "GitHub", "Telegram"):
                     identity = {"external_id": str(width), "username": "student", "details": {}, "url": ""}
                     with (
@@ -164,4 +277,9 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
                                             is_mobile=width < 500, has_touch=width < 500) as ctx,
                     ):
                         self.run_path(ctx, method, width)
+                with self.subTest(width=width, method="legacy"), browser.new_context(
+                    viewport={"width": width, "height": height}, is_mobile=width < 500, has_touch=width < 500,
+                ) as ctx:
+                    self.legacy_logins(ctx, width)
             browser.close()
+        self.assertEqual(get_user_model().objects.filter(username__startswith="alumni-", password__startswith="argon2$argon2id$").count(), 2)

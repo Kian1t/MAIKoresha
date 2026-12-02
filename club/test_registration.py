@@ -88,15 +88,17 @@ class RegistrationTests(TestCase):
         self.client.post(reverse("reset_start"), {"email": self.personal})
         otp = latest_code()
         self.assertEqual(mail.outbox[-1].to, [self.personal])
-        values = {"code": otp, "new_password1": "123", "new_password2": "123"}
+        self.assertRedirects(self.client.post(reverse("reset_code"), {"code": otp}), reverse("reset_finish"))
+        values = {"new_password1": "123", "new_password2": "123"}
         self.assertTrue(self.client.post(reverse("reset_finish"), values).context["form"].errors)
         new_password = "A replacement password from the test"
         self.assertRedirects(self.client.post(reverse("reset_finish"), {
-            "code": otp, "new_password1": new_password, "new_password2": new_password,
+            "new_password1": new_password, "new_password2": new_password,
         }), reverse("login"))
         member.user.refresh_from_db()
         self.assertTrue(member.user.check_password(new_password))
         self.assertFalse(member.user.check_password(self.password))
+        self.assertRedirects(self.client.post(reverse("login"), {"email": self.personal, "password": new_password}), reverse("home"))
 
     def test_personal_validation_and_occupied_address(self):
         member = self.verify_mai()
@@ -116,12 +118,15 @@ class RegistrationTests(TestCase):
         recovery = Client()
         recovery.post(reverse("reset_start"), {"email": self.personal})
         otp = latest_code()
+        self.assertRedirects(recovery.post(reverse("reset_code"), {"code": otp}), reverse("reset_finish"))
         self.client.post(reverse("backup_start"), {"email": "new@example.org"})
+        self.assertEqual(mail.outbox[-1].to, [self.personal])
+        self.client.post(reverse("backup_reauth"), {"code": latest_code()})
         self.client.post(reverse("backup_code"), {"code": latest_code()})
         new_password = "replacement password for changed address"
         self.assertContains(recovery.post(reverse("reset_finish"), {
-            "code": otp, "new_password1": new_password, "new_password2": new_password,
-        }), "Код неверен")
+            "new_password1": new_password, "new_password2": new_password,
+        }, follow=True), "Код неверен")
         self.assertContains(recovery.post(reverse("password_login"), {"email": self.personal, "password": self.password}),
                             "Неверная личная почта")
         self.assertRedirects(recovery.post(reverse("password_login"), {"email": "new@example.org", "password": self.password}),
