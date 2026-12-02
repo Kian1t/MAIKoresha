@@ -23,6 +23,10 @@ function startStarMap(sky) {
   });
   const camera = {x: 0, y: 0, k: 1};
   const bounds = {w: Math.max(1, ...sky.galaxies.map(g => g.x + g.w)), h: Math.max(1, ...sky.galaxies.map(g => g.y + g.h))};
+  // The coordinate plane changes size on zoom. Each target spans 40 world
+  // units, clamped in CSS so it stays usable at both ends of the zoom range.
+  layer.style.setProperty("--star-hit-width", 40 / bounds.w * 100 + "%");
+  layer.style.setProperty("--star-hit-height", 40 / bounds.h * 100 + "%");
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
   let w, h, fit, self, frame, layerX = 0, layerY = 0, selectedProject = "", team = new Set(), filtered = false;
   let index, gestureEnded = -Infinity, animation, layerScale, waitForMouseMove = false;
@@ -181,7 +185,7 @@ function startStarMap(sky) {
         badge.innerHTML = '<b aria-hidden="true">＋</b><span>Ищу команду</span>';
         el.append(badge);
       }
-      const item = {person: p, c, ...starPosition(p.id, c), el, lastAvailability: ""};
+      const item = {person: p, c, ...starPosition(p.id, c), el, lastAvailability: "", highlighted: false};
       el.style.left = item.x / bounds.w * 100 + "%";
       el.style.top = item.y / bounds.h * 100 + "%";
       stars.set(p.id, item);
@@ -274,24 +278,17 @@ function startStarMap(sky) {
   }
 
   function placeNames(visible, labels, hudTop) {
-    const zoomed = camera.k >= (w >= 1000 ? 1.2 : w >= 650 ? 1.5 : 2);
-    if (!zoomed) {
-      for (const item of visible) {
-        item.el.classList.toggle("name-visible", item === self || item.el.matches(":hover,:focus-visible,[aria-expanded=true]"));
-      }
-      return;
-    }
     const occupied = labels.map(label => ({left: label.x - label.width / 2, right: label.x + label.width / 2,
       top: label.y - 14, bottom: label.y + 14}));
     for (const item of visible) {
       item.priority = Number(item === self) * 4 + Number(item.el.matches(":focus-visible,[aria-expanded=true]")) * 2 +
-        Number(item.el.classList.contains("highlight"));
+        Number(item.highlighted);
     }
     visible.sort((a, b) => b.priority - a.priority || a.person.id - b.person.id);
     for (const item of visible) {
       const focused = item.el.matches(":hover,:focus-visible,[aria-expanded=true]");
       const width = Math.min(190, item.person.name.length * 7 + 8);
-      const left = item.el.classList.contains("label-left") ? item.sx - width + 16 : item.sx - width / 2;
+      const left = item.labelLeft ? item.sx - width + 16 : item.sx - width / 2;
       const box = {left, right: left + width, top: item.sy + 20, bottom: item.sy + 40};
       const clear = box.left >= 8 && box.right <= w - 8 && box.top > hudTop && box.bottom < h - 68 &&
         !occupied.some(other => box.left < other.right + 6 && box.right > other.left - 6 &&
@@ -332,20 +329,22 @@ function startStarMap(sky) {
   const field = document.createElement("canvas");
   const fieldPen = field.getContext("2d");
   let fieldX, fieldY, fieldScale, fieldCount;
-  function paintStars(context, offsetX, offsetY, width, height) {
+  function paintStars(context, offsetX, offsetY, width, height, highlights) {
+    const sizeFactor = Math.max(1, Math.min(1.8, camera.k * 2));
     for (const [id, item] of stars) {
       if (item === self) continue;
       const x = item.x * camera.k + offsetX, y = item.y * camera.k + offsetY;
-      const size = 32 + 12 * (id * .618033989 % 1);
+      const size = (32 + 12 * (id * .618033989 % 1)) * sizeFactor;
       if (x + size/2 < 0 || x - size/2 > width || y + size/2 < 0 || y - size/2 > height) continue;
-      context.globalAlpha = .65 + (id * .414213562 % 1) * .35;
+      const dim = highlights && !highlights.has(id) && !item.el.matches(":focus-visible,[aria-expanded=true]");
+      context.globalAlpha = (.65 + (id * .414213562 % 1) * .35) * (dim ? .28 : 1);
       context.drawImage(starSprite(item.c), x - size/2, y - size/2, size, size);
     }
     context.globalAlpha = 1;
   }
-  function drawStarField(scaleChanged) {
-    if (scaleChanged) {
-      paintStars(pen, layerX, layerY, w, h);
+  function drawStarField(scaleChanged, highlights) {
+    if (scaleChanged || highlights) {
+      paintStars(pen, layerX, layerY, w, h, highlights);
       return;
     }
     // Keep one padded viewport. Dragging usually moves this bitmap without
@@ -353,6 +352,10 @@ function startStarMap(sky) {
     const pad = 160, width = w + pad * 2, height = h + pad * 2;
     if (fieldScale !== camera.k || fieldCount !== stars.size ||
         Math.abs(layerX - fieldX) > pad || Math.abs(layerY - fieldY) > pad) {
+      if (!dragged || !pointers.size) {
+        paintStars(pen, layerX, layerY, w, h);
+        return;
+      }
       const ratio = Math.min(canvas.width / w, Math.sqrt(4_000_000 / (width * height)));
       const pixelsW = Math.round(width * ratio), pixelsH = Math.round(height * ratio);
       if (field.width !== pixelsW || field.height !== pixelsH) {
@@ -382,11 +385,12 @@ function startStarMap(sky) {
     drawSkyBackground(pen, camera, w, h);
     const detail = camera.k >= Math.max(.55, fit * 1.4);
     const portraits = camera.k >= 2;
-    const spriteOverview = !detail && stars.size > 250 && !forcedColors.matches && !filtered && overlay === "overview";
-    stage.classList.toggle("sprite-overview", spriteOverview);
-    stage.classList.toggle("dense-overview", !detail);
+    const showNames = camera.k >= (w >= 1000 ? 1.2 : w >= 650 ? 1.5 : 2);
+    const highlights = overlay === "connections" ? network.highlighted : filtered ? matches : null;
+    stage.classList.toggle("canvas-stars", !forcedColors.matches);
+    stage.classList.toggle("show-names", showNames);
     stage.classList.toggle("show-portraits", portraits);
-    stage.classList.toggle("overlay-active", filtered || overlay === "connections");
+    stage.classList.toggle("overlay-active", Boolean(highlights));
     const hudTop = headerHeight + (overlay === "overview" && !filtered ? 0 : 54);
     const labels = [];
     for (const g of galaxies.values()) {
@@ -417,7 +421,6 @@ function startStarMap(sky) {
       }
     }
     paintTerritories(pen, territories, w / 2 - camera.x * camera.k, h / 2 - camera.y * camera.k, camera.k);
-    if (spriteOverview) drawStarField(scaleChanged);
     const showTeam = overlay === "projects" && selectedProject;
     const visibleStars = [];
     for (const [id, item] of stars) {
@@ -431,18 +434,25 @@ function startStarMap(sky) {
         item.el.classList.toggle("label-right", item.sx < 20);
       }
       if (!visible) continue;
-      item.el.classList.toggle("label-left", item.sx > w - (item === self ? 20 : 140));
+      const labelLeft = item.sx > w - (item === self ? 20 : 140);
+      if (item.labelLeft !== labelLeft) {
+        item.labelLeft = labelLeft;
+        item.el.classList.toggle("label-left", labelLeft);
+      }
       if (item.lastAvailability !== availability) {
         item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
           item.c.full, availability && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
         item.lastAvailability = availability;
       }
-      if (spriteOverview && item !== self) continue;
-      visibleStars.push(item);
-      item.el.classList.toggle("highlight", overlay === "connections" ? network.highlighted.has(id) : filtered && matches.has(id));
+      if (showNames) visibleStars.push(item);
+      const highlighted = Boolean(highlights?.has(id));
+      if (item.highlighted !== highlighted) {
+        item.highlighted = highlighted;
+        item.el.classList.toggle("highlight", highlighted);
+      }
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
-    placeNames(visibleStars, labels, hudTop);
+    if (showNames) placeNames(visibleStars, labels, hudTop);
     if (overlay === "connections") network.draw(pen, w, hudTop);
     const project = index?.find(p => String(p.id) === selectedProject);
     const cluster = project && regions.get(project.region);
@@ -457,6 +467,7 @@ function startStarMap(sky) {
       pen.strokeStyle = "rgba(255,215,145,.7)"; pen.stroke();
       position(projectNode, x, y, within(x, y, 80));
     } else if (!projectNode.hidden) projectNode.hidden = true;
+    if (!forcedColors.matches) drawStarField(scaleChanged, highlights);
     for (const item of openings.values()) {
       const [x, y] = screen(item.x, item.y);
       const relevant = overlay === "connections" ? network.highlighted.has(item.owner) : matches.has(item.owner);

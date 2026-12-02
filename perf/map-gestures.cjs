@@ -1,4 +1,5 @@
 // Run on a local populated map with the same PERF_SESSION and PERF_ORIGIN as map-browser.cjs.
+// PERF_MID_ZOOM=1 exercises the two zoom values displayed as 55% on the large fixture.
 const assert = require("node:assert/strict");
 const {context, launch, origin} = require("./browser.cjs");
 
@@ -66,6 +67,71 @@ async function runDevice(browser, mobile, rows) {
     const point = (dx, dy, id = 1) => ({x: x + dx, y: y + dy, id});
     const tick = () => page.waitForTimeout(16);
     const scale = () => page.locator("#scale").evaluate(el => parseInt(el.textContent, 10));
+    const camera = () => page.locator("#stars").evaluate(el => el.style.transform);
+    async function pan(name, direction = 1) {
+      const before = await camera(), start = point(-84 * direction, 0);
+      await measure(page, name, async () => {
+        if (mobile) await touch("touchStart", [start]);
+        else { await page.mouse.move(start.x, start.y); await page.mouse.down(); }
+        for (let j = 1; j <= 24; j++) {
+          const p = point(direction * (-84 + j*7), direction * j);
+          if (mobile) await touch("touchMove", [p]);
+          else await page.mouse.move(p.x, p.y);
+          await tick();
+        }
+        if (mobile) await touch("touchEnd", []);
+        else await page.mouse.up();
+      }, rows);
+      assert.notEqual(await camera(), before, "Dragging should move the map");
+    }
+
+    // Both sides of the detail boundary round to 55% in the controls.
+    async function midZoom() {
+      await page.locator("#club-search").click();
+      await page.locator("#galaxy-jump").selectOption("alumni");
+      await page.waitForTimeout(450);
+      await page.locator("#self-pointer").click();
+      await page.waitForTimeout(450);
+      const home = await scale();
+      assert.ok([85, 135].includes(home), "Expected fixture home zoom, got " + home);
+      // These real control steps land at 54.87% on desktop and 54.99% on mobile.
+      const zoom = page.locator(home === 135 ? "#zoom-out" : "#zoom-in");
+      for (let i = 0; i < 3; i++) await zoom.click();
+      await page.mouse.move(x, y);
+      if (home === 85) for (let i = 0; i < 9; i++) { await page.mouse.wheel(0, 90); await tick(); }
+      const exactScale = () => page.evaluate(() => {
+        const sky = JSON.parse(document.getElementById("galaxy-map").textContent);
+        const world = Math.max(...sky.galaxies.map(g => g.x + g.w));
+        return parseFloat(document.getElementById("stars").style.width) / world;
+      });
+      await page.waitForFunction(() => document.getElementById("scale").textContent === "55%");
+      const below = await exactScale();
+      assert.ok(below < .55 && below > .545);
+      const device = mobile ? "touch" : "mouse";
+      await pan(device + "Pan55Below");
+      // One button step and two inverse wheel steps move just above the boundary.
+      await page.locator("#zoom-in").click();
+      await page.mouse.move(x, y);
+      for (let i = 0; i < 2; i++) { await page.mouse.wheel(0, 90); await tick(); }
+      await page.waitForFunction(() => document.getElementById("scale").textContent === "55%");
+      const above = await exactScale();
+      assert.ok(above >= .55 && above < .555);
+      await pan(device + "Pan55Above", -1);
+      await measure(page, device + "Cross55", async () => {
+        if (mobile) await touch("touchStart", [point(-85, 0), point(85, 0, 2)]);
+        else await page.mouse.move(x, y);
+        for (let pair = 0; pair < 6; pair++) {
+          for (const inward of [true, false]) {
+            const span = inward ? 73 : 85;
+            if (mobile) await touch("touchMove", [point(-span, 0), point(span, 0, 2)]);
+            else await page.mouse.wheel(0, inward ? 90 : -90);
+            await page.waitForFunction(smaller => (parseInt(document.getElementById("scale").textContent, 10) < 52) === smaller, inward);
+          }
+        }
+        if (mobile) await touch("touchEnd", []);
+      }, rows);
+      assert.equal(await scale(), 55);
+    }
     async function prepareZoom() {
       await overview(page);
       await page.locator("#zoom-in").evaluate(el => { for (let i = 0; i < 7; i++) el.click(); });
@@ -74,6 +140,7 @@ async function runDevice(browser, mobile, rows) {
     }
 
     for (let i = 0; i < repeats; i++) {
+      if (process.env.PERF_MID_ZOOM) { await midZoom(); continue; }
       const initial = await prepareZoom();
       if (mobile) {
         await measure(page, "pinchOut", async () => {
@@ -106,22 +173,7 @@ async function runDevice(browser, mobile, rows) {
       }
 
       await overview(page);
-      const camera = () => page.locator("#stars").evaluate(el => el.style.transform);
-      const before = await camera();
-      const start = point(-84, 0);
-      await measure(page, mobile ? "touchPan" : "mousePan", async () => {
-        if (mobile) await touch("touchStart", [start]);
-        else { await page.mouse.move(start.x, start.y); await page.mouse.down(); }
-        for (let j = 1; j <= 24; j++) {
-          const p = point(-84 + j*7, j);
-          if (mobile) await touch("touchMove", [p]);
-          else await page.mouse.move(p.x, p.y);
-          await tick();
-        }
-        if (mobile) await touch("touchEnd", []);
-        else await page.mouse.up();
-      }, rows);
-      assert.notEqual(await camera(), before, "Dragging should move the map");
+      await pan(mobile ? "touchPan" : "mousePan");
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

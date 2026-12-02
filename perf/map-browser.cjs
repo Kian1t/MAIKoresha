@@ -192,7 +192,13 @@ async function checkMap(browser, state) {
     assert.deepEqual(requests, [], "Revisiting a completed region requested its page twice");
     const zoom = async id => { for (let i = 0; i < 4; i++) await page.locator(id).tap(); };
     await zoom("#zoom-in");
-    await page.locator(".map-star:not([hidden]) .star-portrait.ready").first().waitFor();
+    const portrait = page.locator(".map-star:not([hidden]) .star-portrait.ready").first();
+    await portrait.waitFor();
+    assert.ok(await portrait.evaluate(img => {
+      const photo = img.getBoundingClientRect(), star = img.parentElement.getBoundingClientRect();
+      return Math.hypot(photo.x + photo.width/2 - star.x - star.width/2,
+        photo.y + photo.height/2 - star.y - star.height/2) < 1;
+    }), "A portrait must stay centered in its star button");
     const loadedPhotos = new Set(await page.locator(".star-portrait.ready").evaluateAll(images => images.map(i => i.src)));
     const repeats = [];
     page.on("request", r => { if (loadedPhotos.has(r.url())) repeats.push(r.url()); });
@@ -324,6 +330,12 @@ async function checkMap(browser, state) {
       await page.waitForFunction(value => document.getElementById("stars").style.transform !== value, beforeLongPan);
       await checkPaintedTargets();
       await touch("touchEnd", []);
+      await page.emulateMedia({forcedColors: "active"});
+      const nativeStar = page.locator(".map-star:not(.self):not([hidden]) .star-core").first();
+      await nativeStar.waitFor({state: "visible"});
+      await page.emulateMedia({forcedColors: "none"});
+      await nativeStar.waitFor({state: "hidden"});
+      await checkPaintedTargets();
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

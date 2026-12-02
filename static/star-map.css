@@ -21,6 +21,10 @@
 .sky-tools output { min-width:4ch; text-align:center; font:.76rem ui-monospace,monospace; }
 .sky-tools #overview { font-size:.8rem; padding:0 10px; white-space:nowrap; }
 .map-star { position:absolute; width:32px; height:32px; margin:-16px; display:grid; place-items:center; border:0; padding:0; background:none; border-radius:50%; color:hsl(var(--territory-hue) 65% 84%); }
+.map-star:not(.self) {
+  width:clamp(20px,var(--star-hit-width),32px); height:clamp(20px,var(--star-hit-height),32px);
+  margin:clamp(-16px,calc(var(--star-hit-width) / -2),-10px);
+}
 .map-star::after { content:""; position:absolute; pointer-events:none; width:90px; height:90px; border-radius:50%; background:radial-gradient(circle,currentColor,transparent 67%); opacity:calc(.16 * var(--star-light)); }
 .map-star.self { color:#ffdfa1; z-index:5; }
 .map-star.self::after { width:145px; height:145px; opacity:.24; }
@@ -30,8 +34,8 @@
 .star-core::after { transform:translate(-50%,-50%) rotate(90deg); }
 .self .star-core { width:13px; height:13px; opacity:1; background:#fff9df; box-shadow:0 0 5px 3px #ffe1a5,0 0 19px 7px #e1a454a8,0 0 50px 19px #d69c4326; }
 .map-star.self::before { content:""; position:absolute; z-index:2; inset:-5px; border:2px solid #ffdfa1; border-radius:50%; box-shadow:0 0 0 1px #171408, inset 0 0 0 1px #171408; pointer-events:none; }
-.star-name { position:absolute; top:100%; left:50%; transform:translateX(-50%); color:#e5eafa; font-size:.8rem; white-space:nowrap; text-shadow:0 1px 4px #000,0 1px 9px #000; max-width:190px; overflow:hidden; text-overflow:ellipsis; visibility:hidden; pointer-events:none; }
-.map-star.name-visible .star-name,.map-star.self .star-name { visibility:visible; }
+.star-name { display:none; position:absolute; top:100%; left:50%; transform:translateX(-50%); color:#e5eafa; font-size:.8rem; white-space:nowrap; text-shadow:0 1px 4px #000,0 1px 9px #000; max-width:190px; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+.show-names .map-star.name-visible .star-name,.map-star:is(.self,:hover,:focus-visible,[aria-expanded=true]) .star-name { display:block; }
 .map-star.label-left .star-name { left:auto; right:0; transform:none; }
 .map-star:hover,.map-star:focus-visible { z-index:4; }
 .map-star:hover .star-name,.map-star:focus-visible .star-name { color:#fff; }
@@ -40,15 +44,12 @@
 .self-pointer { position:absolute; z-index:5; top:0; left:0; display:flex; align-items:center; justify-content:center; gap:7px; min-width:64px; min-height:44px; padding:0 9px; border:1px solid #ffdfa1; border-radius:22px; background:#241d13; color:#ffe4aa; font-size:.8rem; font-weight:650; touch-action:manipulation; }
 .self-arrow { width:8px; height:8px; border-top:2px solid currentColor; border-right:2px solid currentColor; transform:rotate(calc(var(--direction, 0rad) + 45deg)); }
 .star-portrait { display:none; }
-.show-portraits .star-portrait.ready { display:block; position:absolute; z-index:1; width:32px; height:32px; border-radius:50%; object-fit:cover; border:1.5px solid currentColor; box-shadow:0 0 8px currentColor; pointer-events:none; }
+.show-portraits .star-portrait.ready { display:block; position:absolute; inset:0; margin:auto; z-index:1; width:32px; height:32px; border-radius:50%; object-fit:cover; border:1.5px solid currentColor; box-shadow:0 0 8px currentColor; pointer-events:none; }
 .show-portraits .has-portrait .star-core { visibility:hidden; }
-.dense-overview .map-star:not(.self) { width:20px; height:20px; margin:-10px; }
-.dense-overview .map-star:not(.self)::after { width:38px; height:38px; }
-.dense-overview .map-star:not(.self) .star-core { width:calc(var(--star-size) * .55); height:calc(var(--star-size) * .55); box-shadow:0 0 3px 1px currentColor,0 0 9px 2px currentColor; }
-.sprite-overview .map-star:not(.self) { display:block; }
-.sprite-overview .map-star:not(.self)::after,.sprite-overview .map-star:not(.self) > * { display:none; }
-.sprite-overview .map-star:not(.self):is(:hover,:focus-visible,[aria-expanded=true]) .star-name { display:block; visibility:visible; }
-.sprite-overview .map-star:not(.self)[aria-expanded=true]::before { content:""; position:absolute; inset:1px; border:1px solid currentColor; border-radius:50%; }
+.canvas-stars .map-star:not(.self) { display:block; }
+.canvas-stars .map-star:not(.self)::after,.canvas-stars .map-star:not(.self) .star-core { display:none; }
+.canvas-stars .map-star:not(.self):is([aria-expanded=true],.highlight)::before { content:""; position:absolute; inset:calc(50% - 8px); border:1px solid currentColor; border-radius:50%; pointer-events:none; }
+.canvas-stars .map-star.highlight:not(.self)::before { border:2px solid #ffdfa5; }
 .galaxy-label,.cluster-label,.project-node { position:absolute; left:0; top:0; white-space:nowrap; border-radius:16px; cursor:pointer; }
 .galaxy-label,.cluster-label { line-height:1.15; padding:5px 9px; font:inherit; border:0; text-shadow:0 1px 8px #000; }
 .galaxy-label { font-size:.86rem; font-weight:650; z-index:2; color:hsl(var(--hue) 65% 85%); background:#10141ca6; }
