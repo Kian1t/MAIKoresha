@@ -5,13 +5,14 @@ function createStarCard(stage, selectProject, openCircle) {
   const relations = card.querySelector(".card-relations");
   const connections = card.querySelector(".card-connections");
   const cache = new Map();
-  let selected, pinned, timer;
+  let selected, pinned, timer, hoverTimer;
   const closeButton = card.querySelector(".card-close");
   const circle = card.querySelector(".card-circle");
   circle.onclick = openCircle;
 
   function close(focus = false) {
     clearTimeout(timer);
+    clearTimeout(hoverTimer);
     if (!selected) return;
     selected.el.setAttribute("aria-expanded", "false");
     if (focus) selected.el.focus({preventScroll: true});
@@ -76,6 +77,7 @@ function createStarCard(stage, selectProject, openCircle) {
   }
   function open(item, pin) {
     clearTimeout(timer);
+    clearTimeout(hoverTimer);
     if (!pin && pinned) return;
     if (selected === item) {
       if (pinned && pin) close(true);
@@ -107,6 +109,7 @@ function createStarCard(stage, selectProject, openCircle) {
     if (pin) closeButton.focus({preventScroll: true});
   }
   function leave() {
+    clearTimeout(hoverTimer);
     if (!pinned) timer = setTimeout(() => { if (!card.contains(document.activeElement)) close(); }, 230);
   }
   card.querySelector(".card-close").onclick = () => close(true);
@@ -123,6 +126,11 @@ function createStarCard(stage, selectProject, openCircle) {
     if (!card.contains(event.target) && !event.target.closest(".map-star")) close();
   });
   connections.addEventListener("toggle", place);
-  function closePreview() { if (!pinned && selected) close(); }
-  return {open, close, closePreview, leave, place};
+  function preview(item) {
+    clearTimeout(timer);
+    clearTimeout(hoverTimer);
+    if (!pinned && selected !== item) hoverTimer = setTimeout(() => open(item, false), 100);
+  }
+  function closePreview() { if (!pinned) close(); }
+  return {open, close, preview, closePreview, leave, place};
 }

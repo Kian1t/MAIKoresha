@@ -295,6 +295,35 @@ async function checkMap(browser, state) {
       const {pointerdown, click} = await page.evaluate(() => window.mapTapTargets);
       assert.ok(pointerdown && click, "A fresh touch and its click should target native star buttons");
       assert.ok((await page.locator(".card-profile").getAttribute("href")).endsWith("/" + click + "/"));
+
+      await page.locator(".card-close").tap();
+      await page.locator("#overview").tap();
+      await page.waitForTimeout(500);
+      async function checkPaintedTargets() {
+        const {bright, total} = await page.evaluate(() => {
+          const canvas = document.getElementById("connections"), rect = canvas.getBoundingClientRect();
+          const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+          let bright = 0, total = 0;
+          for (const el of document.querySelectorAll(".map-star:not(.self):not([hidden])")) {
+            const box = el.getBoundingClientRect();
+            const x = Math.floor((box.x + box.width/2 - rect.left) * canvas.width / rect.width);
+            const y = Math.floor((box.y + box.height/2 - rect.top) * canvas.height / rect.height);
+            if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) continue;
+            const i = 4 * (y * canvas.width + x);
+            if (Math.min(pixels[i], pixels[i+1], pixels[i+2], pixels[i+3]) > 150) bright++;
+            total++;
+          }
+          return {bright, total};
+        });
+        assert.ok(total > 8 && bright >= .95 * total, `Expected painted stars at their hit targets (${bright}/${total})`);
+      }
+      await startDrag({x: 65, y: 420, id: 1}, {x: 95, y: 420, id: 1});
+      await checkPaintedTargets();
+      const beforeLongPan = await page.locator("#stars").evaluate(el => el.style.transform);
+      await touch("touchMove", [{x: 305, y: 420, id: 1}]);
+      await page.waitForFunction(value => document.getElementById("stars").style.transform !== value, beforeLongPan);
+      await checkPaintedTargets();
+      await touch("touchEnd", []);
     }
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

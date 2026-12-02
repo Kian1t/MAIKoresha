@@ -158,6 +158,7 @@ function startStarMap(sky) {
         if (item.person.avatar !== p.avatar) {
           item.photoRequested = false;
           item.el.querySelector(".star-portrait")?.remove();
+          item.el.classList.remove("has-portrait");
         }
         item.person = p;
         item.lastAvailability = undefined;
@@ -193,7 +194,7 @@ function startStarMap(sky) {
       };
       el.onpointerenter = event => {
         if (waitForMouseMove || animation || event.pointerType !== "mouse" || event.buttons) return;
-        if (overlay !== "connections") card.open(item, false);
+        if (overlay !== "connections") card.preview(item);
         invalidate();
       };
       el.onpointerleave = () => {
@@ -218,6 +219,7 @@ function startStarMap(sky) {
       if (item.person.avatar !== url) return;
       img.classList.add("ready");
       item.el.append(img);
+      item.el.classList.add("has-portrait");
     };
     img.src = item.person.avatar;
   }
@@ -327,13 +329,51 @@ function startStarMap(sky) {
     return sprite;
   }
 
+  const field = document.createElement("canvas");
+  const fieldPen = field.getContext("2d");
+  let fieldX, fieldY, fieldScale, fieldCount;
+  function paintStars(context, offsetX, offsetY, width, height) {
+    for (const [id, item] of stars) {
+      if (item === self) continue;
+      const x = item.x * camera.k + offsetX, y = item.y * camera.k + offsetY;
+      const size = 32 + 12 * (id * .618033989 % 1);
+      if (x + size/2 < 0 || x - size/2 > width || y + size/2 < 0 || y - size/2 > height) continue;
+      context.globalAlpha = .65 + (id * .414213562 % 1) * .35;
+      context.drawImage(starSprite(item.c), x - size/2, y - size/2, size, size);
+    }
+    context.globalAlpha = 1;
+  }
+  function drawStarField(scaleChanged) {
+    if (scaleChanged) {
+      paintStars(pen, layerX, layerY, w, h);
+      return;
+    }
+    // Keep one padded viewport. Dragging usually moves this bitmap without
+    // repainting any stars. Newly loaded participants invalidate it immediately.
+    const pad = 160, width = w + pad * 2, height = h + pad * 2;
+    if (fieldScale !== camera.k || fieldCount !== stars.size ||
+        Math.abs(layerX - fieldX) > pad || Math.abs(layerY - fieldY) > pad) {
+      const ratio = Math.min(canvas.width / w, Math.sqrt(4_000_000 / (width * height)));
+      const pixelsW = Math.round(width * ratio), pixelsH = Math.round(height * ratio);
+      if (field.width !== pixelsW || field.height !== pixelsH) {
+        field.width = pixelsW; field.height = pixelsH;
+      }
+      fieldPen.setTransform(pixelsW / width, 0, 0, pixelsH / height, 0, 0);
+      fieldPen.clearRect(0, 0, width, height);
+      fieldX = layerX; fieldY = layerY; fieldScale = camera.k; fieldCount = stars.size;
+      paintStars(fieldPen, fieldX + pad, fieldY + pad, width, height);
+    }
+    pen.drawImage(field, layerX - fieldX - pad, layerY - fieldY - pad, width, height);
+  }
+
   function draw() {
     // Buttons keep percentage positions and constant screen-sized hit areas.
     // A zoom changes the coordinate plane once, even with every region loaded.
     layerX = w / 2 - camera.x * camera.k;
     layerY = h / 2 - camera.y * camera.k;
     layer.style.transform = "translate(" + layerX + "px," + layerY + "px)";
-    if (layerScale !== camera.k) {
+    const scaleChanged = layerScale !== camera.k;
+    if (scaleChanged) {
       layerScale = camera.k;
       layer.style.width = bounds.w * layerScale + "px";
       layer.style.height = bounds.h * layerScale + "px";
@@ -377,6 +417,7 @@ function startStarMap(sky) {
       }
     }
     paintTerritories(pen, territories, w / 2 - camera.x * camera.k, h / 2 - camera.y * camera.k, camera.k);
+    if (spriteOverview) drawStarField(scaleChanged);
     const showTeam = overlay === "projects" && selectedProject;
     const visibleStars = [];
     for (const [id, item] of stars) {
@@ -396,17 +437,11 @@ function startStarMap(sky) {
           item.c.full, availability && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
         item.lastAvailability = availability;
       }
-      if (spriteOverview && item !== self) {
-        const size = 32 + 12 * (id * .618033989 % 1);
-        pen.globalAlpha = .65 + (id * .414213562 % 1) * .35;
-        pen.drawImage(starSprite(item.c), item.sx - size / 2, item.sy - size / 2, size, size);
-        continue;
-      }
+      if (spriteOverview && item !== self) continue;
       visibleStars.push(item);
       item.el.classList.toggle("highlight", overlay === "connections" ? network.highlighted.has(id) : filtered && matches.has(id));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
-    pen.globalAlpha = 1;
     placeNames(visibleStars, labels, hudTop);
     if (overlay === "connections") network.draw(pen, w, hudTop);
     const project = index?.find(p => String(p.id) === selectedProject);
@@ -475,6 +510,7 @@ function startStarMap(sky) {
     headerHeight = mast.getBoundingClientRect().height;
     document.body.style.setProperty("--map-header-height", headerHeight + "px");
     w = stage.clientWidth; h = stage.clientHeight;
+    fieldScale = undefined;
     fit = Math.max(.001, Math.min(1, (w - 32) / bounds.w, Math.max(40, h - 158) / bounds.h));
     const d = Math.min(devicePixelRatio || 1, 2);
     canvas.width = w * d; canvas.height = h * d; pen.setTransform(d, 0, 0, d, 0, 0);
@@ -530,7 +566,7 @@ function startStarMap(sky) {
       if (waitForMouseMove && !animation && e.pointerType === "mouse" && !e.buttons) {
         waitForMouseMove = false;
         const star = e.target.closest(".map-star");
-        if (star && overlay !== "connections") { card.open(stars.get(Number(star.dataset.person)), false); invalidate(); }
+        if (star && overlay !== "connections") { card.preview(stars.get(Number(star.dataset.person))); invalidate(); }
       }
       return;
     }

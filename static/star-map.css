@@ -6,7 +6,7 @@
 .cosmos .footer { display:none; }
 .cosmos .notices { position:absolute; top:var(--map-header-height); left:4.5%; z-index:9; color:var(--ink); margin:0; }
 .observatory { position:relative; overflow:hidden; isolation:isolate; min-height:550px; flex:1; display:flex; flex-direction:column; background:#0b0c10; }
-.cosmos .observatory,.cosmos .people-layout:has(.map-search:not([hidden])) .observatory { min-height:0; }
+.cosmos .observatory,.cosmos .people-layout:has(> .map-search:not([hidden])) .observatory { min-height:0; }
 #connections, #stars { position:absolute; inset:0; width:100%; height:100%; }
 #star-stage { position:absolute; inset:0; overflow:hidden; touch-action:none; user-select:none; cursor:grab; background:radial-gradient(ellipse at 50% 50%,#11182750,transparent 70%),#0b0c10; }
 #star-stage [hidden], .sky-status [hidden], .active-map-mode[hidden], .star-card[hidden], .self-pointer[hidden] { display:none; }
@@ -41,7 +41,7 @@
 .self-arrow { width:8px; height:8px; border-top:2px solid currentColor; border-right:2px solid currentColor; transform:rotate(calc(var(--direction, 0rad) + 45deg)); }
 .star-portrait { display:none; }
 .show-portraits .star-portrait.ready { display:block; position:absolute; z-index:1; width:32px; height:32px; border-radius:50%; object-fit:cover; border:1.5px solid currentColor; box-shadow:0 0 8px currentColor; pointer-events:none; }
-.show-portraits .map-star:has(.star-portrait.ready) .star-core { visibility:hidden; }
+.show-portraits .has-portrait .star-core { visibility:hidden; }
 .dense-overview .map-star:not(.self) { width:20px; height:20px; margin:-10px; }
 .dense-overview .map-star:not(.self)::after { width:38px; height:38px; }
 .dense-overview .map-star:not(.self) .star-core { width:calc(var(--star-size) * .55); height:calc(var(--star-size) * .55); box-shadow:0 0 3px 1px currentColor,0 0 9px 2px currentColor; }
@@ -97,7 +97,7 @@
 .sky-fallback { z-index:2; margin:auto; }
 /* The search sheet floats over the same canvas at every screen size. */
 .cosmos .people-layout { position:relative; min-height:0; }
-.cosmos .people-layout:has(.map-search:not([hidden])) { grid-template-columns:minmax(0,1fr); grid-template-rows:1fr; }
+.cosmos .people-layout:has(> .map-search:not([hidden])) { grid-template-columns:minmax(0,1fr); grid-template-rows:1fr; }
 .cosmos .map-search { position:absolute; z-index:8; top:calc(var(--map-header-height) + 8px); right:12px; width:min(390px,calc(100% - 24px)); margin:0; background:#141820f5; }
 .cosmos .search-scroll { max-height:calc(100dvh - var(--map-header-height) - 24px); }
 .galaxy-navigation { display:block; margin-top:16px; color:#bac9db; font-size:.8rem; }
