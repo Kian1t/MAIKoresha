@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from http.client import HTTPException
@@ -21,6 +22,9 @@ from . import providers
 from .models import EmailCode, LinkedAccount, Membership
 from .signin import cancel_registration_password, enter_account, pending_member, registration_page
 from .views import member_only
+
+
+logger = logging.getLogger(__name__)
 
 
 def back_to_provider(provider):
@@ -47,7 +51,9 @@ def public_connect(request, provider, intent):
     return start_flow(request, provider, intent, member)
 
 
-def return_to_flow(provider, intent):
+def return_to_flow(request, provider, intent, level=None, message=None):
+    if message:
+        messages.add_message(request, level, message, extra_tags="service-" + provider if intent == "settings" else "")
     if intent == "settings":
         return back_to_provider(provider)
     return redirect("registration_method" if intent == "register" else "login")
@@ -56,8 +62,7 @@ def return_to_flow(provider, intent):
 def start_flow(request, provider, intent, member):
     label = LinkedAccount.Provider(provider).label
     if not providers.configured(provider):
-        messages.error(request, f"Администратору нужно настроить подключение {label}.")
-        return return_to_flow(provider, intent)
+        return return_to_flow(request, provider, intent, messages.ERROR, f"Администратору нужно настроить подключение {label}.")
     prefix = provider.upper()
     callback_url = getattr(settings, prefix + "_CALLBACK_URL") or request.build_absolute_uri(reverse(provider + "_callback"))
     verifier = secrets.token_urlsafe(48)
@@ -71,8 +76,7 @@ def start_flow(request, provider, intent, member):
         "state": flow["state"], "code_challenge": challenge, "code_challenge_method": "S256",
     }
     if provider == "telegram":
-        flow["nonce"] = secrets.token_urlsafe(32)
-        params.update(scope="openid profile", nonce=flow["nonce"])
+        params["scope"] = "openid profile"
     elif provider == "hh":
         flow["share_direct"] = request.POST.get("share_direct") == "on"
         params.update(role="applicant", force_role="true", skip_choose_account="true")
@@ -86,7 +90,7 @@ def start_flow(request, provider, intent, member):
 @require_GET
 def callback(request, provider):
     label = LinkedAccount.Provider(provider).label
-    flow = request.session.pop(provider + "_link", {})
+    flow = request.session.get(provider + "_link", {})
     intent = flow.get("intent", "settings")
     if not flow:
         intent = "settings" if request.user.is_authenticated else ("register" if pending_member(request) else "login")
@@ -98,12 +102,12 @@ def callback(request, provider):
     valid_actor = (intent == "login" and not request.user.is_authenticated) or (member and member.pk == flow.get("member"))
     if (not valid_actor or not flow or not 0 <= time.time() - flow.get("started", 0) <= 600
             or not constant_time_compare(flow["state"], request.GET.get("state", ""))):
-        messages.error(request, "Запрос истёк. Начните авторизацию ещё раз.")
-        return return_to_flow(provider, intent)
+        return return_to_flow(request, provider, intent, messages.ERROR,
+                              "Не удалось подтвердить запрос. Начните авторизацию ещё раз в том же браузере.")
+    del request.session[provider + "_link"]
     code = request.GET.get("code")
     if request.GET.get("error") or not code:
-        messages.info(request, f"Авторизация через {label} отменена.")
-        return return_to_flow(provider, intent)
+        return return_to_flow(request, provider, intent, messages.INFO, f"Авторизация через {label} отменена.")
     exchange = {"code": code, "grant_type": "authorization_code", "redirect_uri": flow["callback"],
                 "client_id": getattr(settings, provider.upper() + "_CLIENT_ID"), "code_verifier": flow["verifier"]}
     fetch = {"github": providers.github_identity, "hh": providers.hh_identity, "telegram": providers.telegram_identity}
@@ -122,7 +126,7 @@ def callback(request, provider):
                 pk=member.pk, is_active=True, user__is_active=True,
             ).first()
             if not member or (intent == "register" and member.registration_step != Membership.Step.METHOD):
-                return return_to_flow(provider, intent)
+                return return_to_flow(request, provider, intent)
             LinkedAccount.objects.update_or_create(member=member, provider=provider, defaults=data)
             Membership.objects.filter(pk=member.pk, avatar_source__in=("auto", provider)).update(
                 avatar_revision=F("avatar_revision") + 1)
@@ -133,12 +137,14 @@ def callback(request, provider):
                 cancel_registration_password(request)
                 return registration_page(member)
     except IntegrityError:
-        messages.error(request, f"Этот аккаунт {label} уже привязан к другому участнику.")
-    except (OSError, HTTPException, ValueError, KeyError, TypeError, jwt.PyJWTError):
-        messages.error(request, f"{label} не подтвердил привязку. Попробуйте ещё раз.")
-    else:
-        messages.success(request, f"Аккаунт {label} подключён. Данные обновлены.")
-    return return_to_flow(provider, intent)
+        return return_to_flow(request, provider, intent, messages.ERROR, f"Этот аккаунт {label} уже привязан к другому участнику.")
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, jwt.PyJWTError) as error:
+        # Exception messages and URLs can contain provider credentials or personal data.
+        logger.warning("OAuth callback failed provider=%s intent=%s error=%s status=%s",
+                       provider, intent, type(error).__name__, getattr(error, "code", None))
+        return return_to_flow(request, provider, intent, messages.ERROR,
+                              f"Не удалось подтвердить аккаунт {label}. Попробуйте ещё раз.")
+    return return_to_flow(request, provider, intent, messages.SUCCESS, f"Аккаунт {label} подключён. Данные обновлены.")
 
 
 @member_only

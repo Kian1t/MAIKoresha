@@ -139,8 +139,9 @@ def telegram_identity(exchange, flow):
     key = telegram_keys.get_signing_key_from_jwt(token)
     info = jwt.decode(token, key.key, algorithms=["RS256"], issuer=TELEGRAM_ISSUER,
                       audience=settings.TELEGRAM_CLIENT_ID,
-                      options={"require": ["sub", "iat", "exp", "aud", "iss", "nonce"], "strict_aud": True})
-    if not constant_time_compare(info["nonce"], flow["nonce"]):
+                      options={"require": ["sub", "iat", "exp", "aud", "iss"], "strict_aud": True})
+    # Requests started before the switch to Telegram's documented code flow sent a nonce.
+    if "nonce" in flow and not constant_time_compare(info.get("nonce", ""), flow["nonce"]):
         raise ValueError("Invalid Telegram nonce")
     username = text_value(info.get("preferred_username"))
     if not re.fullmatch(r"[a-zA-Z0-9_]{1,32}", username):

@@ -1,5 +1,6 @@
+import base64
+import hashlib
 import time
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -20,8 +21,8 @@ class ConnectionTests(TestCase):
         self.member = Membership.objects.create(user=get_user_model().objects.create_user("member"), is_active=True)
         self.client.force_login(self.member.user)
 
-    def start(self, provider, **options):
-        result = self.client.post(reverse(provider + "_connect"), options)
+    def start(self, provider, *, action="connect", **options):
+        result = self.client.post(reverse(provider + "_" + action), options)
         self.assertEqual(result.status_code, 302)
         return {key: values[0] for key, values in parse_qs(urlsplit(result.url).query).items()}
 
@@ -84,21 +85,54 @@ class ConnectionTests(TestCase):
         self.finish("hh", self.start("hh")["state"])
         self.assertEqual(self.member.linked_accounts.get().url, "")
 
-    def telegram(self, claims=None, options=None, *, sign_with_other_key=False):
-        params = self.start("telegram", **(options or {}))
+    def telegram(self, claims=None, *, params=None, sign_with_other_key=False):
+        if params is None:
+            params = self.start("telegram")
         self.assertEqual(params["scope"], "openid profile")
         now = int(time.time())
         payload = {"sub": "subject42", "aud": "1234", "iss": providers.TELEGRAM_ISSUER, "iat": now, "exp": now + 600,
-                   "nonce": params["nonce"], "given_name": "Антон", "family_name": "Ли", "preferred_username": "anton_mai",
+                   "id": 987654321, "given_name": "Антон", "family_name": "Ли", "preferred_username": "anton_mai",
                    **(claims or {})}
         signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048) if sign_with_other_key else signing_key
         signed = jwt.encode(payload, signing_key, algorithm="RS256", headers={"kid": "sample"})
-        with patch.object(providers, "read_json", return_value={"id_token": signed}) as exchange, patch.object(
-            providers.telegram_keys, "get_signing_key_from_jwt", return_value=SimpleNamespace(key=key.public_key()),
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+        keys = jwt.PyJWKClient(providers.telegram_keys.uri)
+        with (
+            patch.object(providers, "read_json", return_value={"id_token": signed}) as exchange,
+            patch.object(providers, "telegram_keys", keys),
+            patch.object(keys, "fetch_data", return_value={"keys": [{**jwk, "kid": "sample", "alg": "RS256"}]}),
         ):
-            self.finish("telegram", params["state"])
-            self.assertIn("code_verifier", exchange.call_args.kwargs["form"])
+            response = self.client.get(reverse("telegram_callback"), {"code": "authorized", "state": params["state"]})
+            form = exchange.call_args.kwargs["form"]
+            self.assertEqual(form["redirect_uri"], params["redirect_uri"])
+            digest = hashlib.sha256(form["code_verifier"].encode()).digest()
+            self.assertEqual(base64.urlsafe_b64encode(digest).decode().rstrip("="), params["code_challenge"])
+            self.assertEqual(params["code_challenge_method"], "S256")
+            return response
+
+    def test_telegram_link_then_login_with_changed_handle(self):
+        self.profile()
+        params = self.start("telegram")
+        # A stale return from another tab must not discard this tab's request.
+        with patch.object(providers, "read_json") as exchange:
+            self.client.get(reverse("telegram_callback"), {"state": "obsolete", "code": "old"}, follow=True)
+            exchange.assert_not_called()
+        response = self.telegram(params=params)
+        settings_url = reverse("edit_profile") + "?section=settings#service-telegram"
+        self.assertRedirects(response, settings_url, fetch_redirect_response=False)
+        page = self.client.get(settings_url)
+        row = page.content.decode().split('id="service-telegram">', 1)[1].split("</article>", 1)[0]
+        self.assertIn("Аккаунт Telegram подключён", row)
+        self.assertIn("Отвязать Telegram", row)
+        self.assertNotIn("Привязать Telegram", row)
+        self.assertEqual(self.member.linked_accounts.get().external_id, "subject42")
+
+        self.client.logout()
+        params = self.start("telegram", action="login")
+        response = self.telegram({"preferred_username": "renamed"}, params=params)
+        self.assertRedirects(response, reverse("home"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), self.member.user_id)
 
     def test_signed_telegram_visibility_toggles_and_disconnect(self):
         profile = self.profile()
@@ -127,12 +161,36 @@ class ConnectionTests(TestCase):
         self.assertContains(self.client.get(reverse("edit_profile")), "публичное имя пользователя")
 
     def test_unverified_telegram_responses_never_attach(self):
-        for claims in ({"aud": "other"}, {"nonce": "different"}, {"exp": 1}, {"iss": "other"}):
+        for claims in ({"aud": "other"}, {"exp": 1}, {"iss": "other"}):
             with self.subTest(claims=claims):
                 self.telegram(claims)
                 self.assertFalse(self.member.linked_accounts.exists())
         self.telegram(sign_with_other_key=True)
         self.assertFalse(self.member.linked_accounts.exists())
+
+    def test_preexisting_telegram_request_still_requires_its_nonce(self):
+        for claims in ({}, {"nonce": "different"}, {"nonce": "requested"}):
+            with self.subTest(claims=claims):
+                params = self.start("telegram")
+                session = self.client.session
+                session["telegram_link"]["nonce"] = "requested"
+                session.save()
+                self.telegram(claims, params=params)
+                self.assertEqual(self.member.linked_accounts.exists(), claims.get("nonce") == "requested")
+
+    def test_telegram_callback_failure_shows_at_button_and_logs_only_category(self):
+        params = self.start("telegram")
+        with patch.object(providers, "read_json", side_effect=TimeoutError("private upstream text")), self.assertLogs(
+            "club.connections", level="WARNING",
+        ) as logs:
+            page = self.client.get(reverse("telegram_callback"), {"state": params["state"], "code": "private-code"}, follow=True)
+        row = page.content.decode().split('id="service-telegram">', 1)[1].split("</article>", 1)[0]
+        self.assertIn("Не удалось подтвердить аккаунт Telegram", row)
+        self.assertContains(page, "Не удалось подтвердить аккаунт Telegram", count=1)
+        self.assertIn("Привязать Telegram", row)
+        self.assertFalse(self.member.linked_accounts.exists())
+        self.assertIn("error=TimeoutError", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
 
     def test_imported_profile_combines_sources_and_updates_after_disconnect(self):
         self.member.linked_accounts.create(provider="hh", external_id="11", details={

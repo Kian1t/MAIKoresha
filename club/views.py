@@ -251,16 +251,22 @@ def edit_profile(request, member):
         if profile is None:
             return redirect("add_project")
         return redirect("person", pk=saved.pk)
+    connection_messages = {"service-" + key: [] for key in LinkedAccount.Provider.values}
+    page_messages = []
+    for message in messages.get_messages(request):
+        connection_messages.get(message.extra_tags, page_messages).append(message)
     connections = []
     for key, label in LinkedAccount.Provider.choices:
         field_name = form.link_fields[key]
         connections.append({
             "key": key, "label": label, "ready": configured(key), "account": form.linked_accounts.get(key),
+            "messages": connection_messages["service-" + key],
             "connect": key + "_connect", "disconnect": key + "_disconnect", "visibility": key + "_visibility",
             "visible": getattr(member, "show_" + key), "manual_field": form[field_name] if field_name in form.fields else None,
         })
     return render(request, "edit.html", {
         "form": form, "title": "Настройки профиля", "profile": profile, "connections": connections, "account_tab": "profile",
+        "messages": page_messages,
         "editor_fields": [field for field in form if field.name not in form.link_fields.values()],
         "imported_fields": aggregate_fields(form.linked_accounts.values()),
         "avatar_member": member, "has_uploaded_avatar": UploadedAvatar.objects.filter(member=member).exists(),

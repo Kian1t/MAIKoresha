@@ -11,6 +11,7 @@
       </button>
     </form>
   </div>
+  {% if service.messages %}<div class="notices" role="status">{% for message in service.messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
   <details class="imported-data"><summary>Что импортируется из {{ service.label }}</summary>
     {% if service.key == 'github' %}<p>Идентификатор, логин и ссылка на GitHub, имя, фото, описание, местоположение, организация и количество публичных репозиториев.</p>
     {% elif service.key == 'hh' %}<p>Идентификатор соискателя, имя и фамилия. Из одного резюме — специальность, город, фото, раздел «О себе», навыки, стаж, места работы с должностями и датами, учебные заведения.</p>
