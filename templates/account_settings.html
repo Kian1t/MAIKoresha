@@ -14,5 +14,7 @@
 <p class="muted">Если ящик МАИ станет недоступен, код можно будет получить на подтверждённую личную почту. Адреса видите только вы и администратор.</p>
 <form class="backup-form" method="post" action="{% url 'backup_start' %}">{% csrf_token %}{{ form.non_field_errors }}
 <div class="field"><label for="{{ form.email.id_for_label }}">{% if emails.personal %}Новый личный адрес{% else %}Личная почта{% endif %}</label>{{ form.email }}{{ form.email.errors }}</div><button class="button outline" type="submit">Отправить код подтверждения</button></form></section>
+<section class="work liquid" id="account-password"><h2>Пароль</h2>
+<a class="button outline" href="{% url 'change_password' %}">Сменить пароль</a></section>
 {% include "logout_form.html" %}</div>
 {% endblock %}

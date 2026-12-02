@@ -147,6 +147,18 @@ HH_CONTACT_EMAIL = os.getenv("HH_CONTACT_EMAIL", "")
 TELEGRAM_CLIENT_ID = os.getenv("TELEGRAM_CLIENT_ID", "")
 TELEGRAM_CLIENT_SECRET = os.getenv("TELEGRAM_CLIENT_SECRET", "")
 TELEGRAM_CALLBACK_URL = os.getenv("TELEGRAM_CALLBACK_URL", "")
-AUTH_PASSWORD_VALIDATORS = [{"NAME": "django.contrib.auth.password_validation." + validator} for validator in (
-    "MinimumLengthValidator", "CommonPasswordValidator", "NumericPasswordValidator", "UserAttributeSimilarityValidator",
-)]
+PASSWORD_HASHERS = [
+    "club.password_policy.ClubArgon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 15}},
+    {"NAME": "club.password_policy.MaximumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "club.password_policy.MemberSimilarityValidator"},
+]
+DEFAULT_EXCEPTION_REPORTER_FILTER = "club.password_policy.CredentialExceptionFilter"

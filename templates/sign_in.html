@@ -1,12 +1,12 @@
 {% extends "auth_layout.html" %}
 {% load static %}
-{% block title %}Вход · MyEducation{% endblock %}
+{% block title %}Вход · Мои кореша{% endblock %}
 {% block body_class %}login-entry{% endblock %}
 {% block masthead %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block auth_head %}<script defer src="{% static 'sign-in.js' %}"></script>{% endblock %}
 {% block auth_header %}
-  <div class="education-wordmark" aria-label="MyEducation" role="img"><i>My</i>Education</div>
+  <img class="login-logo" src="{% static 'koresha-logo.webp' %}" alt="Мои кореша" style="filter:url(#wordmark-ink)">
   <h1>Вход</h1>
 {% endblock %}
 {% block auth_content %}
@@ -19,7 +19,7 @@
   <button type="submit" class="button" id="login-submit">Войти</button>
   <div id="password-tools"{% if not personal %} hidden{% endif %}>
     <a class="text-link" href="{% url 'reset_start' %}">Забыли пароль?</a>
-    <button class="text-link" name="use_code" value="1" formnovalidate>Войти по коду из письма</button>
+    <button class="text-link" name="use_code" value="1" formnovalidate>Войти по коду</button>
   </div>
 </form>
 {% include "auth_providers.html" %}

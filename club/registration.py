@@ -1,20 +1,23 @@
 from django import forms
+from django.contrib import messages
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from .accounts import CodeForm, EmailForm, begin, resend
-from .email_codes import CodeError, consume, institution_email
+from .email_codes import LIFETIME, CodeError, consume, institution_email
 from .models import EmailCode, GroupDirectoryEntry, Membership, Profile
-from .signin import enter_account, pending_member, registration_page
+from .signin import cancel_registration_password, enter_account, pending_member, registration_page
 
 
 class RegistrationForm(EmailForm):
-    password = forms.CharField(label="Пароль", strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    password = forms.CharField(label="Пароль", strip=False, help_text="От 15 до 256 символов. Можно использовать пробелы.",
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
 
     def __init__(self, user, *args):
         super().__init__(*args)
@@ -29,6 +32,7 @@ class RegistrationForm(EmailForm):
 
     def clean_password(self):
         password = self.cleaned_data["password"]
+        self.user.proposed_personal_email = self.cleaned_data.get("email")
         validate_password(password, self.user)
         return password
 
@@ -42,12 +46,15 @@ def method(request):
         return registration_page(member)
     form = RegistrationForm(member.user, request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
+        # Reserve the challenge before hashing, outside the global mail-rate lock.
+        placeholder = make_password(None)
         try:
-            begin(request, form.cleaned_data["email"], "register", member)
+            key = begin(request, form.cleaned_data["email"], "register", member, pending_password=placeholder)
         except CodeError as exc:
             form.add_error(None, str(exc))
         else:
-            request.session["registration_password"] = make_password(form.cleaned_data["password"])
+            EmailCode.objects.filter(pk=key, pending_password=placeholder).update(pending_password=make_password(form.cleaned_data["password"]))
+            request.session.pop("registration_password", None)
             return redirect("registration_email")
     return render(request, "registration_method.html", {"form": form})
 
@@ -61,26 +68,35 @@ def confirm_personal(request):
     if not member or member.registration_step != Membership.Step.METHOD:
         return registration_page(member)
     challenge = EmailCode.objects.filter(pk=request.session.get("register_code"), member=member, purpose="register").first()
-    encoded = request.session.get("registration_password")
-    if not challenge or not encoded:
+    if not challenge or challenge.created <= timezone.now() - LIFETIME or challenge.attempts >= 5:
+        cancel_registration_password(request)
+        messages.info(request, "Подтверждение завершилось. Введите личную почту и пароль ещё раз.")
+        return redirect("registration_method")
+    # Resume a live registration opened before the challenge-bound hash migration.
+    legacy = request.session.pop("registration_password", None)
+    if legacy and not challenge.pending_password and challenge.digest:
+        EmailCode.objects.filter(pk=challenge.pk, pending_password="").exclude(digest="").update(pending_password=legacy)
+        challenge.refresh_from_db()
+    if not challenge.pending_password:
+        request.session.pop("register_code", None)
         return redirect("registration_method")
     form = CodeForm(request.POST if request.method == "POST" else None)
     if request.method == "POST":
+        if "cancel" in request.POST:
+            cancel_registration_password(request)
+            return redirect("registration_method")
         if request.POST.get("resend"):
             return resend(request, challenge, member, "registration_email")
         if form.is_valid():
             user = consume(challenge.pk, "register", form.cleaned_data["code"], member)
             if user:
-                user.password = encoded
-                user.save(update_fields=["password"])
-                request.session.pop("registration_password")
                 request.session.pop("register_code")
                 member.registration_step = Membership.Step.PROFILE
                 member.save(update_fields=["registration_step"])
                 return registration_page(member)
             form.add_error("code", "Код неверен или больше не действует. Проверьте адрес и запросите новый код.")
     return render(request, "mail_code.html", {
-        "form": form, "address": challenge.address, "backup": True, "start": "registration_method",
+        "form": form, "address": challenge.address, "backup": True, "cancel_registration": True,
     })
 
 

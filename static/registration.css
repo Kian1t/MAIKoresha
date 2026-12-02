@@ -15,8 +15,9 @@
 .login-entry #main { display: flex; flex-direction: column; justify-content: center; padding-block: 2rem; }
 .login-entry .auth-page { width: min(100%, 28rem); margin: 0 auto; }
 .login-entry .auth-page header, .signup-link { text-align: center; }
-.education-wordmark { font: bold clamp(2.6rem, 8vw, 3.6rem)/1 Georgia, serif; letter-spacing: -.065em; }
-.education-wordmark i { font-weight: normal; }
+.login-logo { display: block; width: min(60%, 13rem); height: auto; margin: 0 auto; }
+@keyframes login-autofill { from { opacity: .999; } to { opacity: 1; } }
+#sign-in input:autofill { animation: login-autofill .01s; }
 .login-entry .auth-page h1 { margin-top: 1.4rem; font-size: 1.65rem; }
 .login-entry [hidden] { display: none !important; }
 #password-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }

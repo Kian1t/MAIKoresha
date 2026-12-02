@@ -18,8 +18,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from . import providers
-from .models import LinkedAccount, Membership
-from .signin import enter_account, pending_member, registration_page
+from .models import EmailCode, LinkedAccount, Membership
+from .signin import cancel_registration_password, enter_account, pending_member, registration_page
 from .views import member_only
 
 
@@ -41,6 +41,7 @@ def public_connect(request, provider, intent):
     if intent == "register":
         if not member or member.registration_step != Membership.Step.METHOD:
             return registration_page(member)
+        cancel_registration_password(request)
     else:
         member = None
     return start_flow(request, provider, intent, member)
@@ -128,8 +129,8 @@ def callback(request, provider):
             if intent == "register":
                 member.registration_step = Membership.Step.PROFILE
                 member.save(update_fields=["registration_step"])
-                request.session.pop("registration_password", None)
-                request.session.pop("register_code", None)
+                EmailCode.objects.filter(member=member, purpose="register").update(digest="", pending_password="")
+                cancel_registration_password(request)
                 return registration_page(member)
     except IntegrityError:
         messages.error(request, f"Этот аккаунт {label} уже привязан к другому участнику.")

@@ -1,12 +1,15 @@
 {% extends "auth_layout.html" %}
 {% block title %}Введите код из письма · Мои кореша{% endblock %}
 {% block auth_header %}
-<h1>{% if backup %}Подтвердите личную почту{% else %}Введите код из письма{% endif %}</h1>
+<h1>{% if reauth_target %}Подтвердите смену почты{% elif backup %}Подтвердите личную почту{% else %}Введите код из письма{% endif %}</h1>
+{% if reauth_target %}<p>После подтверждения мы отправим второй код на новый адрес <strong>{{ reauth_target }}</strong>.</p>{% endif %}
 <p>Проверьте ящик <strong>{{ address }}</strong>. Код действует 10 минут.</p>
 {% endblock %}
 {% block auth_content %}
 <form method="post">{% csrf_token %}{% include "auth_fields.html" %}<button type="submit" class="button">Подтвердить почту</button></form>
 {% if mai_mail %}{% include "open_mai_mail.html" %}{% endif %}
 <form method="post">{% csrf_token %}<button class="button outline" name="resend" value="1">Запросить новый код</button></form>
-<a class="text-link" href="{% url start %}{% if start == 'register' %}?change=1{% endif %}">Изменить адрес</a>
+{% if cancel_registration %}
+<form method="post">{% csrf_token %}<button class="text-link" name="cancel" value="1">Изменить адрес</button></form>
+{% else %}<a class="text-link" href="{% url start %}{% if start == 'register' %}?change=1{% endif %}">Изменить адрес</a>{% endif %}
 {% endblock %}

@@ -17,6 +17,7 @@ ARCHIVE = "projects_application_archive"
 LEDGER = "club_sqlite_import"
 THUMBNAIL_LEASE = ("club", "0021_thumbnail_lease")
 REGISTRATION = ("club", "0022_registration")
+PENDING_PASSWORD = ("club", "0023_emailcode_pending_password")
 BASELINE = {
     "club_groupdirectoryentry": ("course", "code", "source"),
     "club_skill": ("slug", "name", "category"),
@@ -62,10 +63,14 @@ def check_source(source, tables):
     names = set(source.introspection.table_names())
     source_history = set(MigrationRecorder(source).applied_migrations())
     target_history = set(MigrationRecorder(connection).applied_migrations())
-    if source_history - target_history or target_history - source_history - {("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION}:
+    if source_history - target_history or target_history - source_history - {
+        ("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION, PENDING_PASSWORD,
+    }:
         raise CommandError("Source and destination migration histories do not match this release.")
     missing_columns = {"club_cachedthumbnail": ("loading",)} if THUMBNAIL_LEASE not in source_history else {}
     new_tables = set()
+    if PENDING_PASSWORD not in source_history:
+        missing_columns["club_emailcode"] = ("pending_password",)
     if REGISTRATION not in source_history:
         missing_columns["club_membership"] = ("registration_step", "requested_group")
         new_tables = {"club_passwordloginattempt", "club_groupdirectoryentry"}

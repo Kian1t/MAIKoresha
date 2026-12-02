@@ -59,6 +59,9 @@ class Membership(models.Model):
                 return account.photo
         return ""
 
+    def recovery_email(self):
+        return self.emails.filter(kind="personal").first() or self.emails.filter(kind="mai").first()
+
     @cached_property
     def thumbnail_key(self):
         from .thumbnails import digest
@@ -149,6 +152,7 @@ class EmailCode(models.Model):
     purpose = models.CharField(max_length=12)
     member = models.ForeignKey(Membership, on_delete=models.CASCADE, null=True)
     digest = models.CharField(max_length=64)
+    pending_password = models.CharField(max_length=128, blank=True, default="", db_default="")
     created = models.DateTimeField(auto_now_add=True, db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     source = models.CharField(max_length=64, db_index=True)

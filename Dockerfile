@@ -17,6 +17,8 @@ COPY projects/ projects/
 COPY static/ static/
 COPY templates/ templates/
 RUN DJANGO_ENV=development DJANGO_SECRET_KEY=static-build-only python manage.py collectstatic --noinput
+RUN DJANGO_ENV=development DJANGO_SECRET_KEY=static-build-only python manage.py shell -c \
+    "from django.contrib.auth.hashers import make_password, check_password; h = make_password('container self-test'); assert h.startswith('argon2\$argon2id\$') and check_password('container self-test', h)"
 ENV DJANGO_ENV=production DJANGO_DB_PATH=/data/db.sqlite3
 USER club
 EXPOSE 8000

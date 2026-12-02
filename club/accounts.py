@@ -40,9 +40,10 @@ def client_source(request):
     return source
 
 
-def begin(request, address, purpose, member):
-    key = issue(address, purpose, client_source(request), member)
+def begin(request, address, purpose, member, *, pending_password=""):
+    key = issue(address, purpose, client_source(request), member, pending_password=pending_password)
     request.session[purpose + "_code"] = key
+    return key
 
 
 def start_login_code(request, address, start):
@@ -53,7 +54,7 @@ def start_login_code(request, address, start):
 
 def resend(request, challenge, member, route):
     try:
-        begin(request, challenge.address, challenge.purpose, member)
+        begin(request, challenge.address, challenge.purpose, member, pending_password=challenge.pending_password)
         messages.info(request, "Запрошен новый код.")
     except CodeError as exc:
         messages.error(request, str(exc))
@@ -123,11 +124,50 @@ def backup_start(request, member):
             form.add_error("email", "Этот адрес уже подтверждён.")
         else:
             try:
-                begin(request, address, "backup", member)
-                return redirect("backup_code")
+                current = member.recovery_email()
+                if current:
+                    begin(request, current.address, "reauth", member)
+                    request.session["reauth_target"] = address
+                    return redirect("backup_reauth")
+                return begin_backup(request, member, address, previous=None)
             except CodeError as exc:
                 form.add_error(None, str(exc))
     return render_settings(request, member, form)
+
+
+def begin_backup(request, member, address, previous):
+    begin(request, address, "backup", member)
+    request.session["backup_from"] = previous
+    request.session["backup_until"] = (timezone.now() + LIFETIME).timestamp()
+    return redirect("backup_code")
+
+
+@member_only
+@sensitive_post_parameters("code")
+@require_http_methods(["GET", "POST"])
+def backup_reauth(request, member):
+    target = request.session.get("reauth_target")
+    challenge = EmailCode.objects.filter(pk=request.session.get("reauth_code"), purpose="reauth", member=member).first()
+    if not challenge or not target:
+        return redirect("account_settings")
+    if request.method == "POST" and "resend" in request.POST:
+        return resend(request, challenge, member, "backup_reauth")
+    form = CodeForm(request.POST if request.method == "POST" else None)
+    if form.is_valid():
+        if consume(challenge.pk, "reauth", form.cleaned_data["code"], member):
+            request.session.pop("reauth_code")
+            request.session.pop("reauth_target")
+            try:
+                previous = member.emails.filter(kind="personal", address=challenge.address).values_list("address", flat=True).first()
+                return begin_backup(request, member, target, previous)
+            except CodeError as exc:
+                messages.error(request, str(exc))
+                return redirect("account_settings")
+        form.add_error("code", "Код неверен или больше не действует.")
+    return render(request, "mail_code.html", {
+        "form": form, "address": challenge.address, "reauth_target": target, "start": "account_settings",
+        "mai_mail": institution_email(challenge.address),
+    })
 
 
 def verify(request, purpose, member=None):
@@ -137,16 +177,21 @@ def verify(request, purpose, member=None):
     challenge = EmailCode.objects.filter(pk=request.session.get(key), purpose=purpose).first()
     if not challenge or (member and challenge.member_id != member.pk):
         return redirect(start)
+    if purpose == "backup" and request.session.get("backup_until", 0) <= timezone.now().timestamp():
+        messages.info(request, "Чтобы изменить личную почту, заново подтвердите свою личность.")
+        return redirect(start)
     form = CodeForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and request.POST.get("resend"):
         return resend(request, challenge, member, route)
     elif request.method == "POST" and form.is_valid():
-        user = consume(challenge.pk, purpose, form.cleaned_data["code"], member)
+        user = consume(challenge.pk, purpose, form.cleaned_data["code"], member, expected_personal=request.session.get("backup_from"))
         if user:
             request.session.pop(key, None)
             if purpose == "login":
                 return enter_account(request, user.membership)
             else:
+                request.session.pop("backup_from", None)
+                request.session.pop("backup_until", None)
                 messages.success(request, "Личная почта подтверждена. Теперь по ней можно войти.")
             return redirect("account_settings")
         form.add_error("code", "Код неверен или больше не действует. Можно запросить новый.")

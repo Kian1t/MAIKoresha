@@ -2,7 +2,14 @@ from django.contrib.auth import login
 from django.middleware.csrf import rotate_token
 from django.shortcuts import redirect
 
-from .models import Membership
+from .models import EmailCode, Membership
+
+
+def cancel_registration_password(request):
+    key = request.session.pop("register_code", None)
+    request.session.pop("registration_password", None)
+    if key:
+        EmailCode.objects.filter(pk=key, purpose="register").update(digest="", pending_password="")
 
 
 def pending_member(request, *, lock=False):
@@ -28,14 +35,12 @@ def registration_page(member, *, personal_code=None):
 def enter_account(request, member):
     if member.registration_step != Membership.Step.COMPLETE:
         if request.session.get("registration_member") != member.pk:
-            request.session.pop("register_code", None)
-            request.session.pop("registration_password", None)
+            cancel_registration_password(request)
         request.session.cycle_key()
         rotate_token(request)
         request.session["registration_member"] = member.pk
         return registration_page(member, personal_code=request.session.get("register_code"))
     request.session.pop("registration_member", None)
-    request.session.pop("register_code", None)
-    request.session.pop("registration_password", None)
+    cancel_registration_password(request)
     login(request, member.user, backend="django.contrib.auth.backends.ModelBackend")
     return redirect("home")
