@@ -1,4 +1,5 @@
 {% extends "auth_layout.html" %}
+{% block footer %}{% if denied %}{{ block.super }}{% endif %}{% endblock %}
 {% block title %}{% if denied %}Доступ к клубу закрыт{% else %}Введите почту МАИ{% endif %} · Мои кореша{% endblock %}
 {% block auth_header %}
   {% if denied %}<h1>Доступ к клубу закрыт</h1>

@@ -22,6 +22,6 @@
 .login-logo { display: block; width: 100%; height: auto; margin: 0 auto; }
 @keyframes login-autofill { from { opacity: .999; } to { opacity: 1; } }
 #sign-in input:autofill { animation: login-autofill .01s; }
-.login-entry .auth-page h1 { margin-top: calc(1.4rem + var(--logo-lift)); font-size: 1.65rem; }
+.login-entry .auth-page h1 { margin-top: calc(1.4rem + var(--logo-lift)); font-size: clamp(2.25rem, 5vw, 3rem); }
 .login-entry [hidden] { display: none !important; }
 #password-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
