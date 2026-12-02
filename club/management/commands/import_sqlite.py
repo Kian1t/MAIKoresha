@@ -18,6 +18,7 @@ LEDGER = "club_sqlite_import"
 THUMBNAIL_LEASE = ("club", "0021_thumbnail_lease")
 REGISTRATION = ("club", "0022_registration")
 PENDING_PASSWORD = ("club", "0023_emailcode_pending_password")
+OPTIONAL_PROFILE_SKILLS = ("club", "0024_optional_profile_skills")  # Form validation only; same database columns.
 BASELINE = {
     "club_groupdirectoryentry": ("course", "code", "source"),
     "club_skill": ("slug", "name", "category"),
@@ -64,7 +65,7 @@ def check_source(source, tables):
     source_history = set(MigrationRecorder(source).applied_migrations())
     target_history = set(MigrationRecorder(connection).applied_migrations())
     if source_history - target_history or target_history - source_history - {
-        ("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION, PENDING_PASSWORD,
+        ("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION, PENDING_PASSWORD, OPTIONAL_PROFILE_SKILLS,
     }:
         raise CommandError("Source and destination migration histories do not match this release.")
     missing_columns = {"club_cachedthumbnail": ("loading",)} if THUMBNAIL_LEASE not in source_history else {}

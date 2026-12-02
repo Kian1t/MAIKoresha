@@ -8,7 +8,7 @@
 <div class="edit-form">{% if connections %}{% include "avatar_settings.html" %}{% endif %}<form id="editor-form" method="post"{% if connections %} data-draft-key="profile-draft:{{ avatar_member.pk }}"{% endif %}{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in editor_fields|default:form %}
-{% if field.name == 'skills' or field.name == 'technologies' %}<fieldset class="field"{% if connections %} id="profile-skills"{% endif %}><legend>{{ field.label }}</legend>{{ field.errors }}
+{% if field.name == 'skills' or field.name == 'technologies' %}<fieldset class="field"{% if connections %} id="profile-skills"{% endif %}><legend>{{ field.label }}{% if not field.field.required %} <small>необязательно</small>{% endif %}</legend>{{ field.errors }}
 {% if field.name == 'technologies' %}<input type="hidden" name="technologies_present" value="1">{% endif %}
 {% regroup field by data.value.instance.category as groups %}{% for group in groups %}
 <details class="skill-group"><summary>{{ group.grouper }}</summary><div class="pick-skills">{% for option in group.list %}<label>{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}</div></details>{% endfor %}

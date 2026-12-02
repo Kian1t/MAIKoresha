@@ -49,10 +49,10 @@ class RegistrationTests(TestCase):
 
     def test_login_selects_method_from_email_on_server(self):
         response = self.client.post(reverse("login"), {"email": "reader@gmail.com"})
-        self.assertContains(response, "Введите пароль для личной почты.")
+        self.assertContains(response, "Введите пароль или выберите вход по коду.")
         self.assertTrue(response.context["personal"])
         self.assertFalse(EmailCode.objects.exists())
-        response = self.client.post(reverse("login"), {"email": self.mai.upper(), "password": "ignored"})
+        response = self.client.post(reverse("login"), {"email": self.mai.upper(), "use_code": "1"})
         self.assertRedirects(response, reverse("login_code"))
         self.assertEqual(mail.outbox[-1].to, [self.mai])
 
@@ -79,7 +79,7 @@ class RegistrationTests(TestCase):
         self.client.logout()
         for _ in range(8):
             self.assertContains(self.client.post(reverse("password_login"), {"email": self.personal, "password": "wrong"}),
-                                "Неверная личная почта или пароль")
+                                "Неверная почта или пароль")
         self.assertContains(self.client.post(reverse("password_login"), {"email": self.personal, "password": self.password}),
                             "Слишком много попыток")
         for address in ("unknown@example.org", self.mai):
@@ -128,7 +128,7 @@ class RegistrationTests(TestCase):
             "new_password1": new_password, "new_password2": new_password,
         }, follow=True), "Код неверен")
         self.assertContains(recovery.post(reverse("password_login"), {"email": self.personal, "password": self.password}),
-                            "Неверная личная почта")
+                            "Неверная почта")
         self.assertRedirects(recovery.post(reverse("password_login"), {"email": "new@example.org", "password": self.password}),
                              reverse("home"))
         self.assertEqual(int(recovery.session["_auth_user_id"]), member.user_id)
@@ -180,7 +180,7 @@ class RegistrationTests(TestCase):
                     state = self.start_oauth(provider, "login")
                     response = self.client.get(reverse(provider + "_callback"), {"code": "test", "state": state})
                 if enabled and external_id == "known":
-                    self.assertRedirects(response, reverse("home"))
+                    self.assertRedirects(response, reverse("complete_profile"))
                     self.assertEqual(int(self.client.session["_auth_user_id"]), member.user_id)
                     self.client.logout()
                 else:

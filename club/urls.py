@@ -3,6 +3,7 @@ from django.urls import path
 from . import avatars, recruiting, views
 
 urlpatterns = [
+    path("me/complete/", views.complete_profile, name="complete_profile"),
     path("me/avatar/", avatars.set_avatar, name="set_avatar"),
     path("avatars/<int:member_id>/", avatars.uploaded_avatar, name="uploaded_avatar"),
     path("avatars/<int:member_id>/<slug:version>.webp", avatars.avatar_thumbnail, name="avatar_thumbnail"),

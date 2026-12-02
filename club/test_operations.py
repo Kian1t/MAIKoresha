@@ -85,7 +85,7 @@ class MapPageTests(TestCase):
     def test_map_matches_round_trip_unicode_and_markup(self):
         user = get_user_model().objects.create(username="reader")
         name = "Анна <МАИ> & команда"
-        Profile.objects.create(member=Membership.objects.create(user=user, is_active=True), name=name)
+        Profile.objects.create(member=Membership.objects.create(user=user, is_active=True), name=name, study_group="М8О-103БВ-26")
         self.client.force_login(user)
         result = self.client.get(reverse("home"), {"q": "Анна"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
         source = re.search(r'<script id="map-matches" type="application/json">(.*?)</script>',

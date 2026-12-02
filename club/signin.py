@@ -2,7 +2,12 @@ from django.contrib.auth import login
 from django.middleware.csrf import rotate_token
 from django.shortcuts import redirect
 
-from .models import EmailCode, Membership
+from .models import EmailCode, Membership, Profile
+
+
+def profile_complete(member):
+    identity = Profile.objects.filter(member=member).values_list("name", "study_group").first()
+    return bool(identity and all(value.strip() for value in identity))
 
 
 def cancel_registration_password(request):
@@ -43,4 +48,4 @@ def enter_account(request, member):
     request.session.pop("registration_member", None)
     cancel_registration_password(request)
     login(request, member.user, backend="django.contrib.auth.backends.ModelBackend")
-    return redirect("home")
+    return redirect("home" if profile_complete(member) else "complete_profile")

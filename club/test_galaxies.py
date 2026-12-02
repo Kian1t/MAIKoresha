@@ -56,7 +56,7 @@ class GalaxyMapTests(TestCase):
     def test_nearest_then_cursor_and_missing_cohorts(self):
         for i in range(BATCH + 5):
             self.person(f"alum-{i}", is_graduate=True, graduation_year=2025)
-        viewer = self.person("Graduate viewer", is_graduate=True, graduation_year=2025)
+        viewer = self.person("Graduate viewer", "М8О-403БВ-22", is_graduate=True, graduation_year=2025)
         unknown = self.person("Unknown course")
         undated = self.person("Unknown year", is_graduate=True)
         self.client.force_login(viewer.member.user)
@@ -72,7 +72,9 @@ class GalaxyMapTests(TestCase):
         self.assertEqual(len({p["id"] for p in sky["people"] + next_page["people"]}), BATCH + 6)
         for profile in (unknown, undated):
             self.client.force_login(profile.member.user)
-            first = self.client.get(reverse("home")).context["sky"]
+            self.assertRedirects(self.client.get(reverse("home")), reverse("complete_profile"))
+            from .galaxies import first_sky
+            first = first_sky(profile.member)
             self.assertIsNone(first["nearest"])
             self.assertEqual([p["id"] for p in first["people"]], [profile.pk])
 

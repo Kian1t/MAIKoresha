@@ -32,7 +32,7 @@ class LoginTiming(TestCase):
                 before = perf_counter()
                 response = self.client.post(reverse("login"), {"email": f"{label}@example.org", "password": "fixture wrong password"})
                 elapsed = 1000 * (perf_counter() - before)
-                self.assertEqual(list(response.context["form"].non_field_errors()), ["Неверная личная почта или пароль."])
+                self.assertEqual(list(response.context["form"].non_field_errors()), ["Неверная почта или пароль."])
                 if iteration:
                     samples[label].append(elapsed)
         print(json.dumps({label: {"median_ms": round(median(values), 1),

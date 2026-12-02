@@ -41,7 +41,7 @@ class AccountTests(TestCase):
         member = Membership.objects.create(user=user, is_active=True)
         VerifiedEmail.objects.create(member=member, kind="mai", address=self.mai)
         self.assertRedirects(self.start(self.mai.upper()), reverse("login_code"))
-        self.assertRedirects(self.finish(latest_code()), reverse("home"))
+        self.assertRedirects(self.finish(latest_code()), reverse("complete_profile"))
         return Membership.objects.get()
 
     def link_backup(self, address):

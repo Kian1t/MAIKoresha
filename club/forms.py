@@ -17,6 +17,7 @@ class ProfileForm(forms.ModelForm):
         self.fields["study_group"].required = True
         self.fields["study_group"].error_messages["required"] = "Укажите группу МАИ."
         skills = self.fields["skills"]
+        skills.required = False
         skills.queryset = skills.queryset.order_by("category", "name")
         if member is None:
             return
@@ -106,6 +107,14 @@ class ProfileForm(forms.ModelForm):
         if value and not re.fullmatch(r"[A-Za-z0-9_]{5,32}", value):
             raise forms.ValidationError("Введите имя Telegram из 5–32 латинских букв, цифр и подчёркиваний.")
         return value
+
+
+class ProfileCompletionForm(ProfileForm):
+    """The minimum public identity, using the same group validation as settings."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields = {key: self.fields[key] for key in ("name", "study_group")}
 
 
 class ProjectForm(forms.ModelForm):

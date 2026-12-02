@@ -4,7 +4,7 @@
 {% block body_class %}login-entry{% endblock %}
 {% block masthead %}{% endblock %}
 {% block footer %}{% endblock %}
-{% block auth_head %}<script defer src="{% static 'sign-in.js' %}"></script>{% endblock %}
+{% block auth_head %}<script defer src="{% static 'sign-in.js' %}?v=password-or-code"></script>{% endblock %}
 {% block auth_header %}
   <img class="login-logo" src="{% static 'koresha-logo.svg' %}" width="782" height="209" alt="Мои кореша">
   <h1>Вход</h1>
@@ -13,11 +13,11 @@
 <form method="post" id="sign-in" data-domain="{{ domain }}">{% csrf_token %}
   {{ form.non_field_errors }}
   <div class="field">{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</div>
-  <div id="password-field" class="field"{% if not personal %} hidden{% endif %}>
+  <div id="password-field" class="field">
     {{ form.password.label_tag }}{{ form.password }}{{ form.password.errors }}
   </div>
-  <button type="submit" class="button" id="login-submit">Войти</button>
-  <div id="password-tools"{% if not personal %} hidden{% endif %}>
+  <button type="submit" class="button" id="login-submit" name="auth_method" value="password">Войти с паролем</button>
+  <div id="password-tools">
     <a class="text-link" href="{% url 'reset_start' %}">Забыли пароль?</a>
     <button class="text-link" name="use_code" value="1" formnovalidate>Войти по коду</button>
   </div>

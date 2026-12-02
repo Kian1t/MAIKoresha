@@ -44,6 +44,30 @@ class PasswordTests(TestCase):
     def password_login(self, value, client=None):
         return self.post("login", {"email": self.personal, "password": value}, client)
 
+    def test_mai_password_and_explicit_code_use_same_account(self):
+        self.user.set_password(self.phrase)
+        self.user.save()
+        response = self.post("login", {"email": self.mai.upper(), "password": self.phrase, "auth_method": "password"})
+        self.assertRedirects(response, reverse("complete_profile"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), self.user.pk)
+        self.assertFalse(EmailCode.objects.exists())
+        self.client.logout()
+        response = self.post("login", {"email": self.mai, "password": "wrong", "auth_method": "password"})
+        self.assertTrue(response.context["form"].errors)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertFalse(EmailCode.objects.exists())
+        self.assertRedirects(self.post("login", {"email": self.mai, "use_code": "1"}), reverse("login_code"))
+        self.assertEqual(mail.outbox[-1].to, [self.mai])
+
+    def test_mai_password_cannot_bypass_disabled_membership(self):
+        self.user.set_password(self.phrase)
+        self.user.save()
+        self.member.is_active = False
+        self.member.save()
+        response = self.post("login", {"email": self.mai, "password": self.phrase})
+        self.assertTrue(response.context["form"].errors)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def new_values(self, value=None):
         return dict.fromkeys(("new_password1", "new_password2"), self.phrase if value is None else value)
 
@@ -59,14 +83,14 @@ class PasswordTests(TestCase):
     def test_legacy_password_and_hash_upgrade(self):
         self.user.password = make_password(self.old, hasher="pbkdf2_sha256")
         self.user.save(update_fields=["password"])
-        self.assertRedirects(self.password_login(self.old), reverse("home"))
+        self.assertRedirects(self.password_login(self.old), reverse("complete_profile"))
         self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
         self.user.refresh_from_db()
         self.assertTrue(self.user.password.startswith("argon2$argon2id$"))
         self.assertTrue(self.user.check_password(self.old))
 
     def test_failed_passwords_match_and_are_not_echoed_or_persisted(self):
-        message = ["Неверная личная почта или пароль."]
+        message = ["Неверная почта или пароль."]
         for address, password in (("absent@example.org", None), (self.personal, None), (self.personal, self.old)):
             self.user.set_password(password)
             self.user.save()
@@ -96,7 +120,7 @@ class PasswordTests(TestCase):
         self.user.set_password(self.old)
         self.user.save()
         other = Client()
-        self.assertRedirects(self.password_login(self.old, other), reverse("home"))
+        self.assertRedirects(self.password_login(self.old, other), reverse("complete_profile"))
         challenge, otp = self.approve_reset()
         inflight = Client()
         stale = inflight.session
@@ -118,7 +142,7 @@ class PasswordTests(TestCase):
         self.assertEqual(other.get(reverse("account")).status_code, 302)
         self.assertTrue(self.password_login(self.old).context["form"].errors)
         self.assertTrue(self.password_login(self.phrase.strip()).context["form"].errors)
-        self.assertRedirects(self.password_login(self.phrase), reverse("home"))
+        self.assertRedirects(self.password_login(self.phrase), reverse("complete_profile"))
 
     def test_reset_eligibility_and_session_and_purpose(self):
         other = Client()
@@ -179,18 +203,18 @@ class PasswordTests(TestCase):
         self.assertRedirects(self.post("change_password", {"old_password": self.old, **self.new_values()}), reverse("account_settings"))
         self.assertEqual(self.client.get(reverse("account")).status_code, 200)
         self.assertEqual(other.get(reverse("account")).status_code, 302)
-        self.assertRedirects(self.password_login(self.phrase, other), reverse("home"))
+        self.assertRedirects(self.password_login(self.phrase, other), reverse("complete_profile"))
 
     def test_mail_only_member_can_set_password_after_verified_email_code(self):
         self.post("login", {"email": self.personal.upper(), "use_code": 1})
-        self.assertRedirects(self.post("login_code", {"code": latest_code()}), reverse("home"))
+        self.assertRedirects(self.post("login_code", {"code": latest_code()}), reverse("complete_profile"))
         self.assertContains(self.client.get(reverse("change_password")), self.personal)
         self.post("change_password", {"email": "different@example.org", **self.new_values()})
         self.assertEqual(mail.outbox[-1].to, [self.personal])
         self.assertFalse(self.user.has_usable_password())
         self.post("reset_code", {"code": latest_code()})
         self.assertRedirects(self.post("reset_finish", self.new_values()), reverse("login"))
-        self.assertRedirects(self.password_login(self.phrase), reverse("home"))
+        self.assertRedirects(self.password_login(self.phrase), reverse("complete_profile"))
 
     @override_settings(QUEUE_EMAIL=True)
     def test_reset_write_and_delivery_job_commit_together(self):

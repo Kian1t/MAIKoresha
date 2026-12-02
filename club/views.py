@@ -20,7 +20,8 @@ from projects.models import ProjectCover, TeamOpening
 from projects.recruitment import attach_project_cards, published_projects
 
 from . import galaxies
-from .forms import ProfileForm, ProjectForm
+from .forms import ProfileCompletionForm, ProfileForm, ProjectForm
+from .signin import profile_complete
 from .imported_profile import aggregate_fields
 from .map_connections import MAX_DISTANCE, PAGE_SIZE, connection_options, find_connections, path_page
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
@@ -70,12 +71,31 @@ def people_view_context(request, member, view, open_search=False, *, include_mat
 @member_only
 @require_http_methods(["GET"])
 def initial_sky(request, member):
+    if not profile_complete(member):
+        return redirect("complete_profile")
     return JsonResponse(galaxies.first_sky(member), encoder=galaxies.MapJSONEncoder)
+
+
+@member_only
+@require_http_methods(["GET", "POST"])
+def complete_profile(request, member):
+    if profile_complete(member):
+        return redirect("home")
+    profile = Profile.objects.filter(member=member).first()
+    form = ProfileCompletionForm(request.POST if request.method == "POST" else None, instance=profile, member=member)
+    if request.method == "POST" and form.is_valid():
+        Profile.objects.update_or_create(member=member, defaults={
+            "name": form.cleaned_data["name"], "study_group": form.cleaned_data["study_group"],
+        })
+        return redirect("home")
+    return render(request, "complete_profile.html", {"form": form, "member": member})
 
 
 @member_only
 @vary_on_headers("X-Requested-With")
 def home(request, member):
+    if not profile_complete(member):
+        return redirect("complete_profile")
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     context = people_view_context(request, member, "home", include_matches=fragment)
     if fragment:
@@ -181,6 +201,8 @@ def star_card(request, member, pk):
 @member_only
 @vary_on_headers("X-Requested-With")
 def directory(request, member, open_search=False):
+    if not profile_complete(member):
+        return redirect("complete_profile")
     context = people_view_context(request, member, "directory", open_search=open_search)
     attach_project_cards((row["person"] for row in context["matches"]), member)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":

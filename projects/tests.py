@@ -13,9 +13,9 @@ class ProjectsTests(TestCase):
     def setUp(self):
         self.author = get_user_model().objects.create_user("author")
         self.owner = Profile.objects.create(member=Membership.objects.create(user=self.author, is_active=True, show_telegram=True), name="Автор",
-                                            telegram_username="club_author")
+                                            telegram_username="club_author", study_group="М8О-103БВ-26")
         self.reader = get_user_model().objects.create_user("reader")
-        self.peer = Profile.objects.create(member=Membership.objects.create(user=self.reader, is_active=True), name="Коллега")
+        self.peer = Profile.objects.create(member=Membership.objects.create(user=self.reader, is_active=True), name="Коллега", study_group="М8О-102БВ-26")
         self.client.force_login(self.author)
 
     def test_gallery_pages_keep_order_filters_and_visibility(self):

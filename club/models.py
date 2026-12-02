@@ -218,7 +218,7 @@ class Profile(models.Model):
     study_year = models.PositiveSmallIntegerField("Курс", choices=[(n, str(n)) for n in range(1, 7)], null=True, blank=True)
     desired_role = models.CharField("Желаемая роль", max_length=120, blank=True)
     opportunity = models.CharField("Что ищу сейчас", max_length=12, choices=OPPORTUNITIES, blank=True)
-    skills = models.ManyToManyField(Skill, verbose_name="Навыки")
+    skills = models.ManyToManyField(Skill, verbose_name="Навыки", blank=True)
     github_url = models.URLField("GitHub", blank=True)
     hh_url = models.URLField("Ссылка на резюме hh.ru", blank=True)
     telegram_username = models.CharField("Telegram", max_length=32, blank=True)

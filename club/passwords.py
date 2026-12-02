@@ -61,13 +61,15 @@ def sign_in(request):
     address = form.cleaned_data.get("email") if form.is_bound else None
     if address:
         personal = not institution_email(address)
-        if not personal or request.POST.get("use_code") == "1":
+        if request.POST.get("use_code") == "1" or (
+            not personal and not form.cleaned_data.get("password") and request.POST.get("auth_method") != "password"
+        ):
             try:
                 return start_login_code(request, address, "login")
             except CodeError as exc:
                 form.add_error(None, str(exc))
         elif valid and not form.cleaned_data["password"]:
-            form.add_error("password", "Введите пароль для личной почты.")
+            form.add_error("password", "Введите пароль или выберите вход по коду.")
         elif valid:
             member = check_credentials(request, address, form)
             if member:
@@ -80,7 +82,7 @@ def check_credentials(request, address, form):
     if not attempt:
         form.add_error(None, THROTTLED)
         return None
-    identities = VerifiedEmail.objects.filter(address=address, kind="personal", member__is_active=True, member__user__is_active=True)
+    identities = VerifiedEmail.objects.filter(address=address, member__is_active=True, member__user__is_active=True)
     identity = identities.select_related("member__user").first()
     user = identity.member.user if identity else None
     encoded = user.password if user else make_password(None)
@@ -103,7 +105,7 @@ def check_credentials(request, address, form):
         make_password(password)
     else:
         make_password(password, hasher="pbkdf2_sha256")
-    form.add_error(None, "Неверная личная почта или пароль.")
+    form.add_error(None, "Неверная почта или пароль.")
     return None
 
 

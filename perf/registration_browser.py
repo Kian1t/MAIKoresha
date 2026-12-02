@@ -69,12 +69,12 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         page.goto(url)
         page.get_by_label("Почта").fill(personal)
         page.get_by_label("Пароль").fill(initial)
-        page.get_by_role("button", name="Войти", exact=True).click()
-        expect(page.get_by_text("Неверная личная почта или пароль.")).to_be_visible()
+        page.get_by_role("button", name="Войти с паролем", exact=True).click()
+        expect(page.get_by_text("Неверная почта или пароль.")).to_be_visible()
         expect(page.get_by_label("Почта")).to_have_value(personal)
         expect(page.get_by_label("Пароль")).to_have_value("")
         page.get_by_label("Пароль").fill(changed)
-        page.get_by_role("button", name="Войти", exact=True).click()
+        page.get_by_role("button", name="Войти с паролем", exact=True).click()
         expect(page).to_have_url(url + "/")
         previous_session = page.context.storage_state()
         page.context.clear_cookies()
@@ -96,7 +96,7 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
             expect(stale.get_by_role("heading", name="Вход", exact=True)).to_be_visible()
         page.get_by_label("Почта").fill(personal)
         page.get_by_label("Пароль").fill(recovered)
-        page.get_by_role("button", name="Войти", exact=True).click()
+        page.get_by_role("button", name="Войти с паролем", exact=True).click()
         expect(page).to_have_url(url + "/")
         for secret in (initial, changed, recovered):
             self.assertNotIn(secret, page.url)
@@ -110,11 +110,11 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
             page.goto(self.live_server_url)
             page.get_by_label("Почта").fill(address)
             if address == mai:
-                page.get_by_role("button", name="Получить код").click()
+                page.get_by_role("button", name="Войти по коду", exact=True).click()
                 self.submit_mail_code(page, mai)
             else:
                 page.get_by_label("Пароль").fill("old-pass")
-                page.get_by_role("button", name="Войти", exact=True).click()
+                page.get_by_role("button", name="Войти с паролем", exact=True).click()
             expect(page).to_have_url(self.live_server_url + "/")
             page.goto(self.live_server_url + "/me/")
             expect(page.locator('[name="name"]')).to_have_value(f"Выпускник {width}")
@@ -141,7 +141,7 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         page.get_by_role("button", name="Сохранить пароль").click()
         page.get_by_label("Почта").fill(personal)
         page.get_by_label("Пароль").fill(value)
-        page.get_by_role("button", name="Войти", exact=True).click()
+        page.get_by_role("button", name="Войти с паролем", exact=True).click()
         expect(page).to_have_url(url + "/")
 
     def run_path(self, ctx, method, width):
@@ -162,7 +162,7 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         self.assertTrue(logo.evaluate("(el) => el.complete && el.naturalWidth > 0"))
         expect(page.get_by_role("heading", name="Вход", exact=True)).to_be_visible()
         self.fits(page)
-        expect(page.get_by_label("Пароль")).to_be_hidden()
+        expect(page.get_by_label("Пароль")).to_be_visible()
         field = page.get_by_label("Почта")
         field.focus()
         page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=url)
@@ -172,10 +172,10 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         page.get_by_label("Пароль").fill("previously entered")
         # A browser restoring a form may set the value without an input event.
         field.evaluate("(el, val) => { el.value = val; window.dispatchEvent(new Event('pageshow')); }", f"code-{name}@MAI.EDUCATION")
-        expect(page.get_by_label("Пароль")).to_be_hidden()
-        expect(page.get_by_label("Пароль")).to_have_value("")
+        expect(page.get_by_label("Пароль")).to_be_visible()
+        expect(page.get_by_label("Пароль")).to_have_value("previously entered")
         if method == "password":
-            page.get_by_role("button", name="Получить код").click()
+            page.get_by_role("button", name="Войти по коду", exact=True).click()
             expect(page.get_by_role("heading", name="Введите код из письма")).to_be_visible()
             page.get_by_role("link", name="Изменить адрес").click()
         page.get_by_role("link", name="Зарегистрироваться", exact=True).click()
@@ -241,7 +241,7 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         if method == "password":
             page.get_by_label("Почта").fill(personal)
             page.get_by_label("Пароль").fill(password)
-            page.get_by_role("button", name="Войти", exact=True).click()
+            page.get_by_role("button", name="Войти с паролем", exact=True).click()
         else:
             page.get_by_role("button", name="Войти через " + method).click()
             page.get_by_text("Подтвердить", exact=True).click()

@@ -23,9 +23,10 @@ class ClubFlowTests(TestCase):
 
     def publish_work(self):
         self.client.force_login(self.author)
-        self.assertContains(self.client.get(reverse("home")), "Карта клуба")
+        self.assertRedirects(self.client.get(reverse("home")), reverse("complete_profile"))
         self.assertRedirects(self.save_profile(), reverse("add_project"))
         profile = Profile.objects.get(member=self.membership)
+        Profile.objects.create(member=self.reader.membership, name="Читатель", study_group="М8О-102БВ-26")
         fields = {
             "title": "Календарь", "description": "Расписание группы.",
             "contribution": "Настроил обновления.", "result_url": "https://example.org/calendar",
@@ -76,7 +77,7 @@ class ClubFlowTests(TestCase):
     def test_group_code_is_the_source_for_profile_map_and_search(self):
         self.client.force_login(self.author)
         map_page = self.client.get(reverse("home"))
-        self.assertNotContains(map_page, 'id="self-pointer"')
+        self.assertRedirects(map_page, reverse("complete_profile"))
         self.assertContains(self.save_profile(study_group=""), "Укажите группу МАИ.")
         self.assertContains(self.save_profile(study_group="неполный код"), "Введите полное обозначение")
         form_page = self.client.get(reverse("edit_profile"))

@@ -162,6 +162,7 @@ class AvatarTests(TestCase):
         thumb = page.context["sky"]["people"][0]["avatar"]
         self.assertTrue(thumb)
         self.assertContains(page, f'class="account-photo" src="{thumb}"')
+        Profile.objects.create(member=self.viewer, name="Читатель", study_group="М8О-102БВ-26")
         self.client.force_login(self.viewer.user)
         self.assertEqual(self.client.get(reverse("star_page"), {"region": region(self.profile)}).json()["people"][0]["avatar"], "")
         query = {"q": self.profile.name}
