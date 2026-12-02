@@ -31,7 +31,7 @@ class AccountTests(TestCase):
         self.mai = "student@mai.education"
 
     def start(self, address):
-        return self.client.post(reverse("login"), {"email": address})
+        return self.client.post(reverse("login"), {"email": address, "use_code": "1"})
 
     def finish(self, code):
         return self.client.post(reverse("login_code"), {"code": code})
@@ -112,7 +112,7 @@ class AccountTests(TestCase):
         self.assertTrue(member.emails.filter(address="old@example.org").exists())
         EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
         other = Client()
-        other.post(reverse("login"), {"email": "old@example.org"})
+        other.post(reverse("login"), {"email": "old@example.org", "use_code": "1"})
         previous = latest_code()
         self.client.post(reverse("backup_code"), {"code": replacement})
         self.assertContains(other.post(reverse("login_code"), {"code": previous}), "больше не действует")
@@ -196,7 +196,7 @@ class AccountTests(TestCase):
         member = self.enroll()
         self.link_backup("backup@example.org")
         pending = Client()
-        pending.post(reverse("login"), {"email": "backup@example.org"})
+        pending.post(reverse("login"), {"email": "backup@example.org", "use_code": "1"})
         pending_code = latest_code()
         member.is_active = False
         member.save()
@@ -257,7 +257,7 @@ class AccountTests(TestCase):
         for index, (trust, meta, expected) in enumerate(cases):
             with self.subTest(trust=trust, expected=expected), self.settings(TRUST_PROXY=trust):
                 address = f"source{index}@example.org"
-                self.client.post(reverse("login"), {"email": address}, **meta)
+                self.client.post(reverse("login"), {"email": address, "use_code": "1"}, **meta)
                 self.assertEqual(EmailCode.objects.get(address=address).source, fingerprint("club.mail.source", expected))
 
     def test_suspended_staff_loses_admin_access_and_cannot_sign_in_again(self):

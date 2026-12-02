@@ -21,7 +21,7 @@
     <filter id="wordmark-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .27 .9 .09 0 -.22"/></filter>
   </defs></svg>
   <a class="skip" href="#main">К содержанию</a>
-  <header class="mast"><div class="shell mast-inner">
+  {% block masthead %}<header class="mast"><div class="shell mast-inner">
     <div class="brand-switch" style="--wordmark-ink:url(#wordmark-ink)">
       <a class="logo" href="{% url active_product.home %}" aria-label="{% if active_product.namespace %}{{ active_product.name }}, главная{% else %}Мои кореша, главная{% endif %}"><img src="{% static active_product.logo %}" alt="{{ active_product.name }}"></a>
       {% if user.is_authenticated %}<details class="app-picker">
@@ -55,7 +55,7 @@
         {% endif %}{% endwith %}
       </a></div>
     {% else %}<span class="mast-note">Студенческий клуб МАИ</span>{% endif %}
-  </div></header>
+  </div></header>{% endblock %}
   {% if account_tab %}{% include "settings_search.html" %}{% endif %}
   <main id="main" class="shell">
     {% if account_tab %}<div class="account-layout">{% include "account_tabs.html" %}<div class="account-content">{% endif %}
@@ -63,6 +63,6 @@
     {% block content %}{% endblock %}
     {% if account_tab %}</div></div>{% endif %}
   </main>
-  <footer class="shell footer"><span>{{ active_product.name }}</span><span>Клуб студентов и выпускников МАИ</span></footer>
+  {% block footer %}<footer class="shell footer"><span>{{ active_product.name }}</span><span>Клуб студентов и выпускников МАИ</span></footer>{% endblock %}
 </body>
 </html>

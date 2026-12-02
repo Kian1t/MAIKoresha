@@ -31,7 +31,9 @@ async function login(page, email) {
     if (error.code === "ENOENT") return [];
     throw error;
   }));
-  await page.locator("button[type=submit]").click();
+  const personalCode = page.getByRole("button", {name: "Войти по коду из письма", exact: true});
+  if (await personalCode.isVisible()) await personalCode.click();
+  else await page.getByRole("button", {name: "Получить код", exact: true}).click();
   await page.locator("input[name=code]").waitFor();
   let code;
   for (const file of await readdir(mailDir)) {

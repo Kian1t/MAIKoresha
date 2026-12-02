@@ -47,6 +47,15 @@ class RegistrationTests(TestCase):
         self.assertFalse(Membership.objects.exists())
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_login_selects_method_from_email_on_server(self):
+        response = self.client.post(reverse("login"), {"email": "reader@gmail.com"})
+        self.assertContains(response, "Введите пароль для личной почты.")
+        self.assertTrue(response.context["personal"])
+        self.assertFalse(EmailCode.objects.exists())
+        response = self.client.post(reverse("login"), {"email": self.mai.upper(), "password": "ignored"})
+        self.assertRedirects(response, reverse("login_code"))
+        self.assertEqual(mail.outbox[-1].to, [self.mai])
+
     def test_personal_password_and_mai_code_resume_same_member(self):
         member = self.verify_personal()
         self.client = Client()
@@ -84,7 +93,7 @@ class RegistrationTests(TestCase):
         new_password = "A replacement password from the test"
         self.assertRedirects(self.client.post(reverse("reset_finish"), {
             "code": otp, "new_password1": new_password, "new_password2": new_password,
-        }), reverse("password_login"))
+        }), reverse("login"))
         member.user.refresh_from_db()
         self.assertTrue(member.user.check_password(new_password))
         self.assertFalse(member.user.check_password(self.password))

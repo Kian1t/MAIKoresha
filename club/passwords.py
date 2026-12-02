@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate
 from django.contrib.auth.forms import SetPasswordForm
@@ -12,14 +13,15 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from .accounts import CodeForm, EmailForm, begin, client_source
-from .email_codes import CodeError, consume, fingerprint
+from .accounts import CodeForm, EmailForm, begin, client_source, start_login_code
+from .email_codes import CodeError, consume, fingerprint, institution_email
 from .models import EmailCode, PasswordLoginAttempt, VerifiedEmail
-from .signin import enter_account
+from .signin import enter_account, pending_member, registration_page
 
 
-class PasswordLoginForm(EmailForm):
-    password = forms.CharField(label="Пароль", strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+class LoginForm(EmailForm):
+    password = forms.CharField(label="Пароль", required=False, strip=False,
+                               widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
 
 
 @transaction.atomic
@@ -39,29 +41,50 @@ def reserve_attempt(address, source):
 @never_cache
 @sensitive_post_parameters("password")
 @require_http_methods(["GET", "POST"])
-def password_login(request):
+def sign_in(request):
     if request.user.is_authenticated:
         return redirect("home")
-    form = PasswordLoginForm(request.POST if request.method == "POST" else None)
-    form.fields["email"].label = "Личная почта"
+    if request.method == "GET" and request.GET.get("next"):
+        member = pending_member(request)
+        if member:
+            return registration_page(member, personal_code=request.session.get("register_code"))
+    form = LoginForm(request.POST if request.method == "POST" else None)
+    form.fields["email"].widget.attrs["autocomplete"] = "username"
+    personal = False
     if request.method == "POST" and form.is_valid():
         address = form.cleaned_data["email"]
-        attempt = reserve_attempt(address, client_source(request))
-        if attempt:
-            identities = VerifiedEmail.objects.filter(address=address, kind="personal", member__is_active=True)
-            username = identities.values_list("member__user__username", flat=True).first()
-            password = form.cleaned_data["password"]
-            if username is not None:
-                user = authenticate(request, username=username, password=password)
-                if user and identities.filter(member__user=user).exists():
-                    attempt.delete()
-                    return enter_account(request, user.membership)
-            else:
-                make_password(password)  # Same hashing work for an unknown address.
-            form.add_error(None, "Неверная личная почта или пароль.")
+        personal = not institution_email(address)
+        if not personal or request.POST.get("use_code") == "1":
+            try:
+                return start_login_code(request, address, "login")
+            except CodeError as exc:
+                form.add_error(None, str(exc))
+        elif not form.cleaned_data["password"]:
+            form.add_error("password", "Введите пароль для личной почты.")
         else:
-            form.add_error(None, "Слишком много попыток входа. Попробуйте через 10 минут.")
-    return render(request, "password_form.html", {"form": form, "stage": "login"})
+            member = check_credentials(request, address, form)
+            if member:
+                return enter_account(request, member)
+    return render(request, "sign_in.html", {"form": form, "domain": settings.MAI_EMAIL_DOMAIN, "personal": personal})
+
+
+def check_credentials(request, address, form):
+    attempt = reserve_attempt(address, client_source(request))
+    if not attempt:
+        form.add_error(None, "Слишком много попыток входа. Попробуйте через 10 минут.")
+        return None
+    identities = VerifiedEmail.objects.filter(address=address, kind="personal", member__is_active=True)
+    username = identities.values_list("member__user__username", flat=True).first()
+    password = form.cleaned_data["password"]
+    if username is not None:
+        user = authenticate(request, username=username, password=password)
+        if user and identities.filter(member__user=user).exists():
+            attempt.delete()
+            return user.membership
+    else:
+        make_password(password)  # Same hashing work for an unknown address.
+    form.add_error(None, "Неверная личная почта или пароль.")
+    return None
 
 
 @never_cache
@@ -97,7 +120,7 @@ def reset_finish(request):
                     form.save(commit=False).save(update_fields=["password"])
                     request.session.pop("reset_code")
                     messages.success(request, "Пароль изменён. Войдите с новым паролем.")
-                    return redirect("password_login")
+                    return redirect("login")
                 # Keep the verified code usable while the owner corrects the password.
                 transaction.set_rollback(True)
             else:

@@ -45,6 +45,12 @@ def begin(request, address, purpose, member):
     request.session[purpose + "_code"] = key
 
 
+def start_login_code(request, address, start):
+    begin(request, address, "login", None)
+    request.session["code_start"] = start
+    return redirect("login_code")
+
+
 def resend(request, challenge, member, route):
     try:
         begin(request, challenge.address, challenge.purpose, member)
@@ -56,29 +62,27 @@ def resend(request, challenge, member, route):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
-def entrance(request, registering=False):
+def register(request):
     if request.user.is_authenticated:
         return redirect("account")
-    member = pending_member(request) if registering else None
+    member = pending_member(request)
     if member:
         return registration_page(member, personal_code=request.session.get("register_code"))
-    if (registering and request.method == "GET" and not request.GET.get("change")
+    if (request.method == "GET" and not request.GET.get("change")
             and request.session.get("code_start") == "register"
             and EmailCode.objects.filter(pk=request.session.get("login_code"), created__gt=timezone.now() - LIFETIME).exists()):
         return redirect("login_code")
     form = EmailForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         address = form.cleaned_data["email"]
-        if registering and not institution_email(address):
+        if not institution_email(address):
             form.add_error("email", f"Введите адрес @{settings.MAI_EMAIL_DOMAIN}.")
         else:
             try:
-                begin(request, address, "login", None)
-                request.session["code_start"] = "register" if registering else "login"
-                return redirect("login_code")
+                return start_login_code(request, address, "register")
             except CodeError as exc:
                 form.add_error(None, str(exc))
-    return render(request, "entrance.html", {"form": form, "domain": settings.MAI_EMAIL_DOMAIN, "registering": registering})
+    return render(request, "entrance.html", {"form": form, "domain": settings.MAI_EMAIL_DOMAIN})
 
 
 @member_only

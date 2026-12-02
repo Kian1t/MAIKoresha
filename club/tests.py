@@ -114,7 +114,7 @@ class ClubFlowTests(TestCase):
         self.client.logout()
         for name in ("directory", "edit_profile", "add_project"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 302)
-        self.assertRedirects(self.client.get(page), reverse("register") + "?next=" + page)
+        self.assertRedirects(self.client.get(page), reverse("login") + "?next=" + page)
         self.membership.is_active = False
         self.membership.save()
         self.client.force_login(self.author)

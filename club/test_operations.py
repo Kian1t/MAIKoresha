@@ -63,7 +63,7 @@ class MailWorkerTests(TestCase):
         self.request_code()
         EmailCode.objects.update(created=timezone.now() - timedelta(minutes=2))
         self.request_code()
-        self.client.post(reverse("login"), {"email": "unknown@example.org"})
+        self.client.post(reverse("login"), {"email": "unknown@example.org", "use_code": "1"})
         self.assertEqual(MailDelivery.objects.count(), 2)
         call_command("deliver_mail", once=True)
         self.assertEqual(len(mail.outbox), 1)

@@ -150,7 +150,7 @@ class AvatarTests(TestCase):
         self.viewer.save(update_fields=["is_active"])
         self.assertEqual(self.client.get(photo, **conditional).status_code, 403)
         self.client.logout()
-        self.assertRedirects(self.client.get(photo, **conditional), reverse("register") + "?next=" + photo)
+        self.assertRedirects(self.client.get(photo, **conditional), reverse("login") + "?next=" + photo)
 
     @patch("club.avatars.download")
     def test_remote_thumbnail_is_shared_by_header_and_map_and_generated_once(self, download):

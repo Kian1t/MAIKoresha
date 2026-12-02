@@ -61,6 +61,21 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         password = "Local-fixture-Password-27"
         url = self.live_server_url
         page.goto(url)
+        expect(page.get_by_role("img", name="MyEducation")).to_be_visible()
+        expect(page.get_by_role("heading", name="Вход", exact=True)).to_be_visible()
+        self.fits(page)
+        expect(page.get_by_label("Пароль")).to_be_hidden()
+        page.get_by_label("Почта").fill("student@gmail.com")
+        expect(page.get_by_label("Пароль")).to_be_visible()
+        page.get_by_label("Пароль").fill("previously entered")
+        page.get_by_label("Почта").fill(f"code-{name}@MAI.EDUCATION")
+        expect(page.get_by_label("Пароль")).to_be_hidden()
+        expect(page.get_by_label("Пароль")).to_have_value("")
+        if method == "password":
+            page.get_by_role("button", name="Получить код").click()
+            expect(page.get_by_role("heading", name="Введите код из письма")).to_be_visible()
+            page.get_by_role("link", name="Изменить адрес").click()
+        page.get_by_role("link", name="Зарегистрироваться", exact=True).click()
         expect(page.get_by_role("heading", name="Введите почту МАИ")).to_be_visible()
         expect(page.get_by_text("Открыть почту МАИ")).to_have_attribute("target", "_blank")
         self.fits(page)
@@ -120,10 +135,8 @@ class RegistrationBrowserTests(StaticLiveServerTestCase):
         expect(welcome).to_have_count(0)
         ctx.clear_cookies()
         page.goto(url)
-        page.get_by_role("link", name="Уже есть аккаунт? Войти").click()
         if method == "password":
-            page.get_by_text("Войти по личной почте и паролю").click()
-            page.get_by_label("Личная почта").fill(personal)
+            page.get_by_label("Почта").fill(personal)
             page.get_by_label("Пароль").fill(password)
             page.get_by_role("button", name="Войти", exact=True).click()
         else:

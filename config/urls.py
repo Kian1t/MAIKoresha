@@ -7,12 +7,12 @@ from club.models import LinkedAccount
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path("register/", accounts.entrance, {"registering": True}, name="register"),
+    path("register/", accounts.register, name="register"),
     path("register/method/", registration.method, name="registration_method"),
     path("register/email/", registration.confirm_personal, name="registration_email"),
     path("register/profile/", registration.profile, name="registration_profile"),
-    path("login/", accounts.entrance, name="login"),
-    path("login/password/", passwords.password_login, name="password_login"),
+    path("login/", passwords.sign_in, name="login"),
+    path("login/password/", passwords.sign_in, name="password_login"),
     path("login/recover/", passwords.reset_start, name="reset_start"),
     path("login/recover/code/", passwords.reset_finish, name="reset_finish"),
     path("login/code/", accounts.login_code, name="login_code"),
