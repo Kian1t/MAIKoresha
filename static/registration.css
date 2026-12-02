@@ -15,7 +15,7 @@
 .login-entry #main { display: flex; flex-direction: column; justify-content: center; padding-block: 2rem; }
 .login-entry .auth-page { width: min(100%, 28rem); margin: 0 auto; }
 .login-entry .auth-page header, .signup-link { text-align: center; }
-.login-logo { display: block; width: min(60%, 13rem); height: auto; margin: 0 auto; }
+.login-logo { display: block; width: 100%; height: auto; margin: 0 auto; }
 @keyframes login-autofill { from { opacity: .999; } to { opacity: 1; } }
 #sign-in input:autofill { animation: login-autofill .01s; }
 .login-entry .auth-page h1 { margin-top: 1.4rem; font-size: 1.65rem; }
