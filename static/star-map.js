@@ -1,12 +1,14 @@
-(() => {
+function startStarMap(sky) {
   const stage = document.getElementById("star-stage");
   const layer = document.getElementById("stars");
   const canvas = document.getElementById("connections");
   const pen = canvas.getContext("2d");
-  const sky = JSON.parse(document.getElementById("galaxy-map").textContent);
   const regions = new Map(), stars = new Map(), matches = new Set();
   const galaxies = new Map(sky.galaxies.map(g => [g.id, g]));
   const jump = document.getElementById("galaxy-jump");
+  if (jump.options.length === 1) {
+    for (const galaxy of sky.galaxies) jump.add(new Option(galaxy.label, galaxy.id));
+  }
   const modePicker = document.getElementById("map-mode");
   const modeBadge = document.getElementById("active-mode-label");
   const matchCount = document.getElementById("match-count");
@@ -53,6 +55,7 @@
     return x > -margin && x < w + margin && y > -margin && y < h + margin;
   }
   function invalidate() {
+    if (!document.body.classList.contains("cosmos")) return;
     if (!frame) frame = requestAnimationFrame(time => {
       frame = 0;
       if (animation) {
@@ -465,6 +468,7 @@
     loader.focus(self.c.id);
   }
   function resize() {
+    if (!stage.clientWidth || !stage.clientHeight) return;
     headerHeight = mast.getBoundingClientRect().height;
     document.body.style.setProperty("--map-header-height", headerHeight + "px");
     w = stage.clientWidth; h = stage.clientHeight;
@@ -611,7 +615,24 @@
       clubBrowse.loadProjects().then(receiveProjects);
     }
   }
-  document.addEventListener("browse:change", syncBrowse);
+  let filtersChangedWhileHidden = false;
+  document.addEventListener("browse:change", event => {
+    if (document.body.classList.contains("cosmos")) syncBrowse(event);
+    else filtersChangedWhileHidden = true;
+  });
+  document.addEventListener("people:view-changed", () => {
+    if (!document.body.classList.contains("cosmos")) {
+      loader.pause();
+      cancelAnimationFrame(frame);
+      frame = 0;
+      animation = null;
+      return;
+    }
+    if (filtersChangedWhileHidden) syncBrowse();
+    filtersChangedWhileHidden = false;
+    resize();
+    loader.start();
+  });
   function updateModeBadge() {
     const selected = modePicker.querySelector('[data-mode="' + overlay + '"]');
     let text = selected.textContent;
@@ -698,5 +719,27 @@
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(stage);
   resizeObserver.observe(mast);
-  requestAnimationFrame(() => requestAnimationFrame(() => loader.start()));
-})();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.body.classList.contains("cosmos")) loader.start();
+  }));
+}
+const embeddedSky = document.getElementById("galaxy-map");
+let mapStarted = Boolean(embeddedSky);
+let skyRequest;
+if (embeddedSky) startStarMap(JSON.parse(embeddedSky.textContent));
+
+async function ensureStarMap() {
+  if (mapStarted) return;
+  if (!skyRequest) {
+    skyRequest = fetch(document.getElementById("star-stage").dataset.initial).then(response => {
+      if (!response.ok || response.redirected) throw Error("Map unavailable");
+      return response.json();
+    }).catch(error => { skyRequest = null; throw error; });
+  }
+  const sky = await skyRequest;
+  if (!mapStarted && document.body.classList.contains("cosmos")) {
+    startStarMap(sky);
+    mapStarted = true;
+    skyRequest = null;
+  }
+}

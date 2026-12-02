@@ -68,6 +68,12 @@ def people_view_context(request, member, view, open_search=False, *, include_mat
 
 
 @member_only
+@require_http_methods(["GET"])
+def initial_sky(request, member):
+    return JsonResponse(galaxies.first_sky(member), encoder=galaxies.MapJSONEncoder)
+
+
+@member_only
 @vary_on_headers("X-Requested-With")
 def home(request, member):
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"

@@ -3,22 +3,23 @@
 {% block title %}Карта клуба · Мои кореша{% endblock %}
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
+<link rel="stylesheet" href="{% static 'card-size.css' %}"><script defer src="{% static 'directory-size.js' %}"></script>
 <link rel="stylesheet" href="{% static 'star-map.css' %}?v=touch-overview">
-<script defer src="{% static 'galaxy-loader.js' %}?v=visible-regions"></script>
+<script defer src="{% static 'galaxy-loader.js' %}?v=shared-views"></script>
 <script defer src="{% static 'star-card.js' %}?v=paths"></script>
 <script defer src="{% static 'map-connections.js' %}?v=route-input-3"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
 <script defer src="{% static 'territories.js' %}?v=3"></script>
-<script defer src="{% static 'star-map.js' %}?v=touch-overview-portraits"></script>
+<script defer src="{% static 'star-map.js' %}?v=shared-views"></script>
 {% endblock %}
 {% block people_content %}
-<section class="observatory" aria-labelledby="map-title">
+<section class="observatory" aria-labelledby="map-title"{% if people_view == "directory" %} hidden{% endif %}>
 <h1 id="map-title" class="visually-hidden">Карта участников</h1>
 <div class="active-map-mode liquid" hidden><output id="active-mode-label" aria-live="polite"></output><button type="button" id="reset-map-mode" aria-label="Сбросить выделение">×</button></div>
-<div id="star-stage" data-stars="{% url 'star_page' %}" data-projects="{% url 'map_projects' %}" data-card="{% url 'star_card' 0 %}" data-connections="{% url 'map_connections' %}" data-project-link="{% url 'projects:detail' 0 %}" aria-label="Участники по группам и курсам">
+<div id="star-stage" data-initial="{% url 'initial_sky' %}" data-stars="{% url 'star_page' %}" data-projects="{% url 'map_projects' %}" data-card="{% url 'star_card' 0 %}" data-connections="{% url 'map_connections' %}" data-project-link="{% url 'projects:detail' 0 %}" aria-label="Участники по группам и курсам">
 <canvas id="connections" aria-hidden="true"></canvas><div id="stars"></div>
 </div>
-{% if has_profile %}<button type="button" class="self-pointer liquid" id="self-pointer" aria-label="Вы — вернуться к своей звезде" hidden>
+{% if has_profile or people_view == "directory" %}<button type="button" class="self-pointer liquid" id="self-pointer" aria-label="Вы — вернуться к своей звезде" hidden>
   <span class="self-arrow" aria-hidden="true"></span><span>Вы</span>
 </button>{% endif %}
 <noscript><p class="sky-fallback"><a href="{% url 'directory' %}{% if people_query %}?{{ people_query }}{% endif %}">Открыть список участников</a></p></noscript>
@@ -49,6 +50,7 @@
 <div class="sky-bottom"><div class="sky-status"><output id="region-status" aria-live="polite"></output><button type="button" id="retry-sky" hidden>Повторить загрузку звёзд</button></div>
 <div class="sky-tools liquid" role="group" aria-label="Управление картой"><button id="overview">Вся карта</button><button id="zoom-out" aria-label="Отдалить">−</button><output id="scale" aria-label="Масштаб"></output><button id="zoom-in" aria-label="Приблизить">+</button></div></div>
 </section>
+{% include "directory_content.html" %}
 {% endblock %}
 {% block people_data %}
 {{ sky_script }}

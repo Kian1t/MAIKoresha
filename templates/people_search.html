@@ -16,7 +16,7 @@
         <input type="hidden" name="person" form="map-filters" id="connection-person-id" value="{{ connection_person.id|default:'' }}">
         <label>Найти человека<input type="search" id="connection-person-query" placeholder="Имя или группа" autocomplete="off" data-url="{% url 'connection_people' %}"></label>
         <div id="connection-person-results" aria-live="polite"></div>
-        {% if people_view == "home" %}<button type="button" class="text-link" id="choose-connection-person">Выбрать на карте</button>{% endif %}
+        <button type="button" class="text-link map-only" id="choose-connection-person">Выбрать на карте</button>
       </div>
       <label><span id="connection-distance-label">Дистанция от меня</span><input id="circle-distance" name="distance" form="map-filters" type="number" min="1" max="12" value="{{ connection_options.distance }}" step="1" inputmode="numeric" aria-describedby="connection-range"></label>
       <small id="connection-range">От 1 до 12 рукопожатий</small>
@@ -51,9 +51,7 @@
   <div id="catalog-results"{% if people_view != 'home' %} hidden{% endif %}>{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
   {% if people_view == "home" %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'directory' %}{% if people_query %}?{{ people_query }}{% endif %}">В каталог</a>
   {% else %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'home' %}{% if people_query %}?{{ people_query }}{% endif %}">К карте</a>{% endif %}
-  {% if people_view == "home" %}
-  <label class="galaxy-navigation">Перейти к курсу<select id="galaxy-jump"><option value="" disabled selected>Выберите курс или выпускников</option>{% for g in sky.galaxies %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
-  {% endif %}
+  <label class="galaxy-navigation map-only">Перейти к курсу<select id="galaxy-jump"><option value="" disabled selected>Выберите курс или выпускников</option>{% for g in sky.galaxies %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
   <span class="visually-hidden" id="search-status" role="status"></span>
   </div>
 </aside>

@@ -1,0 +1,11 @@
+<section class="directory-content sized-cards" aria-labelledby="directory-title"{% if people_view == "home" %} hidden{% endif %}>
+  <header class="directory-heading"><h1 id="directory-title" class="visually-hidden">Каталог участников</h1>
+    <div class="directory-toolbar">
+      <output id="directory-count" aria-live="polite">Найдено участников: {{ page.paginator.count }}</output>
+      {% include "card_sizes.html" %}
+    </div>
+  </header>
+  <div id="directory-results">{% if people_view == "directory" %}{% include "directory_cards.html" %}{% endif %}</div>
+  {% if page.has_next %}<noscript><a class="text-link" href="{% querystring batch=page.next_page_number page=None %}">Следующие участники</a></noscript>{% endif %}
+  <div id="directory-end" aria-hidden="true"></div>
+</section>

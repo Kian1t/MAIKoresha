@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
 {% block head %}
-<link rel="stylesheet" href="{% static 'people.css' %}?v=retry-button">
+<link rel="stylesheet" href="{% static 'people.css' %}?v=shared-views">
 <script defer src="{% static 'people-controls.js' %}?v=committed-filters"></script>
 {% block people_assets %}{% endblock %}
-<script defer src="{% static 'people-search.js' %}?v=committed-filters"></script>
+<script defer src="{% static 'people-search.js' %}?v=shared-views"></script>
 {% endblock %}
 {% block content %}
 <div class="people-layout">

@@ -1,4 +1,20 @@
 .people-layout { display:grid; grid-template-columns:minmax(0,1fr); flex:1; }
+.people-layout > [hidden], .directory-page .map-search .map-only { display:none; }
+.mast nav:has([data-people-view][aria-current]) { --segment-width:clamp(4.2rem,10vw,5.4rem); }
+.mast nav:has([data-people-view][aria-current])::after {
+  content:""; position:absolute; pointer-events:none; z-index:-1; left:4px; top:4px; bottom:4px;
+  width:var(--segment-width); border-radius:22px; background:#ffffff17; box-shadow:inset 0 1px 0 #ffffff24;
+}
+.mast nav:has(#nav-directory[aria-current])::after { transform:translateX(100%); }
+.mast nav:has([data-people-view][aria-current]) > [data-people-view] {
+  box-sizing:border-box; width:var(--segment-width); text-align:center; font-weight:550;
+}
+.mast nav [data-people-view][aria-current] { background:transparent; box-shadow:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .mast nav:has([data-people-view][aria-current])::after { transition:transform 160ms ease-out; }
+}
+#directory-end { height:1px; }
+.directory-page .mast { position:sticky; top:0; }
 .people-layout:has(.map-search:not([hidden])) { grid-template-columns:minmax(0,1fr) clamp(300px,31vw,410px); }
 .map-search { min-width:0; align-self:start; overflow:clip; margin:12px clamp(14px,2.5vw,42px) 20px 0; border:1px solid #ffffff22; border-radius:24px; background:var(--glass); box-shadow:var(--rim),0 14px 42px #0005; }
 .map-search [hidden], .map-search[hidden] { display:none; }

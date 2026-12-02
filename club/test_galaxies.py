@@ -23,6 +23,7 @@ class GalaxyMapTests(TestCase):
         payload = document.split('<script id="galaxy-map" type="application/json">', 1)[1].split("</script>", 1)[0]
         self.assertIn("Юля", payload)
         person = json.loads(payload)["people"][0]
+        self.assertEqual(self.client.get(reverse("initial_sky")).json(), json.loads(payload))
         self.assertEqual(person["name"], name)
         page = self.client.get(reverse("star_page"), {"region": person["region"]})
         self.assertEqual(page.json()["people"], [person])

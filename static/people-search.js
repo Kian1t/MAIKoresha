@@ -10,22 +10,41 @@
   const status = document.getElementById("search-status");
   const query = form.elements.q;
   const retry = document.getElementById("retry-people");
-  const isMap = !gridResults;
+  const mapPane = document.querySelector(".observatory");
+  const directoryPane = document.querySelector(".directory-content");
+  const nav = document.querySelector(".mast nav");
+  const [mapLink, directoryLink] = nav.querySelectorAll("[data-people-view]");
+  const panelLink = panel.querySelector("[data-browse-switch]");
+  const directoryMeta = document.createElement("div");
+  let isMap = !mapPane.hidden;
+  if (!isMap) directoryMeta.append(...results.children);
+  let directoryScroll = 0;
+  const pages = {
+    map: {catalog: results},
+    directory: {catalog: directoryMeta}
+  };
+  const active = () => isMap ? pages.map : pages.directory;
+  const end = document.getElementById("directory-end");
+  const observer = window.IntersectionObserver && new IntersectionObserver(entries => {
+    if (!isMap && !pending && !timer && retry.hidden && active().next && entries.some(e => e.isIntersecting)) {
+      refresh(filters());
+    }
+  }, {rootMargin: "400px"});
   let pending;
   let timer;
 
   function syncResults() {
-    const catalog = results.querySelector(".map-catalog");
+    const catalog = active().catalog.querySelector(".map-catalog");
     const filtered = catalog.dataset.filtered === "true";
     const total = catalog.querySelector(".result-count").textContent;
-    if (gridResults) {
+    if (!isMap) {
       document.getElementById("directory-count").textContent = "Найдено участников: " + total;
       document.getElementById("match-count").textContent = filtered ? "Найдено: " + total : "";
     }
     reset.hidden = !filtered;
     const count = form.querySelectorAll("[name=skill]:checked").length;
     document.getElementById("skill-count").textContent = count || "";
-    if (!gridResults) status.textContent = filtered ? "Найдено участников: " + total : "";
+    if (isMap) status.textContent = filtered ? "Найдено участников: " + total : "";
   }
 
   function filters() {
@@ -56,7 +75,7 @@
   function readBatch(root) {
     const catalog = root.querySelector(".map-catalog");
     const grid = root.querySelector(".people-grid");
-    if (!catalog || (gridResults && !grid)) throw new Error("Missing results");
+    if (!catalog || (!isMap && !grid)) throw new Error("Missing results");
     const stars = root.querySelector("#map-matches");
     return {catalog, grid, stars: stars ? JSON.parse(stars.textContent) : []};
   }
@@ -81,42 +100,60 @@
   }
 
   async function refresh(params, initial = null) {
+    const view = active();
+    const key = params.toString();
+    if (view.key !== key) {
+      view.key = key;
+      view.next = 1;
+      view.seen = new Set();
+    }
+    if (!view.next) {
+      syncResults();
+      return;
+    }
     const request = new AbortController();
     pending = request;
     retry.hidden = true;
-    results.setAttribute("aria-busy", "true");
+    const container = isMap ? results : gridResults;
+    container.setAttribute("aria-busy", "true");
+    observer?.disconnect();
     try {
-      let batch = initial || await fetchBatch(params, 1, request.signal);
-      let first = true;
-      const seen = new Set();
-      while (!request.signal.aborted) {
-        const next = Number(batch.catalog.dataset.nextBatch);
-        if (batch.grid && !(first && initial)) {
-          batch.grid.querySelectorAll("details.project-peek").forEach(enableProjectPeek);
-        }
+      if (isMap && !mapStarted) {
+        await ensureStarMap();
+        if (request.signal.aborted) return;
+      }
+      while (view.next) {
+        const first = view.next === 1;
+        const batch = initial || await fetchBatch(params, view.next, request.signal);
+        if (request.signal.aborted) return;
+        const rows = batch.grid || batch.catalog;
+        if (batch.grid && !initial) batch.grid.querySelectorAll("details.project-peek").forEach(enableProjectPeek);
         if (first) {
+          if (isMap) batch.catalog.open = results.querySelector("details.map-catalog")?.open ?? false;
           if (!initial) {
-            if (isMap) batch.catalog.open = results.querySelector("details.map-catalog")?.open ?? false;
-            results.replaceChildren(batch.catalog);
-            if (gridResults) gridResults.replaceChildren(batch.grid);
+            view.catalog.replaceChildren(batch.catalog);
+            if (batch.grid) gridResults.replaceChildren(batch.grid);
           }
-          for (const row of (batch.grid || batch.catalog).querySelectorAll("[data-person]")) seen.add(row.dataset.person);
+          for (const row of rows.querySelectorAll("[data-person]")) view.seen.add(row.dataset.person);
           syncResults();
         } else {
-          const list = gridResults ? gridResults.firstElementChild : results.querySelector(".map-catalog ul");
-          for (const row of (batch.grid || batch.catalog).querySelectorAll("[data-person]")) {
-            if (seen.has(row.dataset.person)) continue;
-            seen.add(row.dataset.person);
+          const list = isMap ? results.querySelector(".map-catalog ul") : gridResults.firstElementChild;
+          for (const row of rows.querySelectorAll("[data-person]")) {
+            if (view.seen.has(row.dataset.person)) continue;
+            view.seen.add(row.dataset.person);
             list.append(row);
           }
         }
+        view.next = Number(batch.catalog.dataset.nextBatch) || 0;
         if (isMap) document.dispatchEvent(new CustomEvent("map:matches", {
           detail: {people: batch.stars, filtered: batch.catalog.dataset.filtered === "true", first,
             total: batch.catalog.querySelector(".result-count").textContent, label: filterLabel()}
         }));
-        if (!next) break;
-        first = false;
-        batch = await fetchBatch(params, next, request.signal);
+        if (!isMap && observer && view.next) {
+          observer.observe(end);
+          break;
+        }
+        initial = null;
       }
     } catch (error) {
       if (!request.signal.aborted) {
@@ -124,17 +161,30 @@
         if (isMap) document.dispatchEvent(new CustomEvent("map:filter-error"));
       }
     } finally {
-      if (pending === request) results.removeAttribute("aria-busy");
+      if (pending === request) {
+        pending = null;
+        container.removeAttribute("aria-busy");
+      }
     }
+  }
+
+  function cancelLoad() {
+    clearTimeout(timer);
+    timer = null;
+    observer?.disconnect();
+    pending?.abort();
+    pending = null;
+    results.removeAttribute("aria-busy");
+    gridResults.removeAttribute("aria-busy");
   }
 
   function schedule(delay = 0) {
     if (isMap) document.dispatchEvent(new CustomEvent("map:filter-pending", {detail: {label: filterLabel(), filtered: filters().size > 0}}));
-    clearTimeout(timer);
-    pending?.abort();
+    cancelLoad();
+    active().key = null;
     const params = filters();
     syncNavigation(params);
-    timer = setTimeout(() => refresh(params), delay);
+    timer = setTimeout(() => { timer = null; refresh(params); }, delay);
   }
   document.addEventListener("browse:change", event => schedule(event.detail.typing ? 160 : 0));
   form.addEventListener("submit", event => { event.preventDefault(); schedule(); });
@@ -154,7 +204,7 @@
     if (panel.hidden) {
       trigger.focus({preventScroll:true});
     } else {
-      if (isMap && !results.firstElementChild && !pending) refresh(filters());
+      if (isMap && !pending) refresh(filters());
       if (isMap) panel.querySelector('[data-mode][aria-pressed="true"]').focus({preventScroll:true});
       else query.focus();
     }
@@ -165,8 +215,76 @@
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !panel.hidden) panel.querySelector(".search-close").click();
   });
-  window.addEventListener("popstate", () => location.reload());
-  retry.addEventListener("click", () => schedule());
+  function showView(map, open, push) {
+    const changed = map !== isMap;
+    if (changed) {
+      cancelLoad();
+      retry.hidden = true;
+      if (!isMap) directoryScroll = window.scrollY;
+      if (!map && pages.directory.key !== filters().toString()) {
+        directoryScroll = 0;
+        gridResults.replaceChildren();
+        document.getElementById("directory-count").textContent = "Загружаем участников…";
+      }
+      isMap = map;
+      mapPane.hidden = !map;
+      directoryPane.hidden = map;
+      document.body.classList.toggle("cosmos", map);
+      document.body.classList.toggle("directory-page", !map);
+      const selected = map ? mapLink : directoryLink;
+      const other = map ? directoryLink : mapLink;
+      selected.setAttribute("aria-current", "page");
+      other.removeAttribute("aria-current");
+      form.action = form.dataset.resultsUrl = selected.pathname;
+      reset.href = selected.pathname + "?search=1";
+      panelLink.href = other.pathname;
+      panelLink.textContent = map ? "В каталог" : "К карте";
+      results.hidden = !map;
+      document.title = (map ? "Карта клуба" : "Каталог участников") + " · Мои кореша";
+      document.dispatchEvent(new Event("people:view-changed"));
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        (map ? mapPane : directoryPane).animate([
+          {opacity: .45, translate: map ? "-10px 0" : "10px 0"}, {opacity: 1, translate: "0 0"}
+        ], {duration: 160, easing: "ease-out"});
+      }
+    }
+    panel.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    const params = filters();
+    syncNavigation(params, push);
+    if (changed) window.scrollTo({top: map ? 0 : directoryScroll, behavior: "instant"});
+    if (isMap && !open && !params.size) {
+      ensureStarMap().catch(() => { if (isMap) retry.hidden = false; });
+      if (pages.map.key) {
+        pages.map.key = null;
+        results.replaceChildren();
+        document.dispatchEvent(new CustomEvent("map:matches", {detail:{people:[], filtered:false, first:true, total:0, label:""}}));
+      }
+    }
+    if (!pending && (!isMap || open || params.size)) {
+      if (!isMap && active().key === params.toString() && active().next > 1 && observer) {
+        syncResults();
+        observer.observe(end);
+      } else refresh(params);
+    }
+  }
+  for (const link of viewLinks) link.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const map = link.pathname === mapLink.pathname;
+    if (map === isMap) return;
+    showView(map, link !== panelLink && !panel.hidden, true);
+    if (link === panelLink) (map ? mapLink : directoryLink).focus({preventScroll:true});
+  });
+  window.addEventListener("popstate", () => {
+    const url = new URL(location.href);
+    const open = url.searchParams.get("search");
+    url.searchParams.delete("search");
+    if (url.searchParams.toString() !== filters().toString() ||
+        ![mapLink.pathname, directoryLink.pathname].includes(url.pathname)) return location.reload();
+    showView(url.pathname === mapLink.pathname, open === "1" || (open === null && filters().size > 0), false);
+  });
+  retry.addEventListener("click", () => refresh(filters()));
   const url = new URL(location.href);
   const startedOnBatch = url.searchParams.has("batch");
   if (startedOnBatch || url.searchParams.has("page")) {
@@ -184,8 +302,6 @@
     }
     return;
   }
-  syncResults();
-  const first = readBatch(document);
-  if (startedOnBatch) refresh(filters());
-  else if (first.catalog.dataset.nextBatch) refresh(filters(), first);
+  const first = {catalog: directoryMeta.firstElementChild, grid: gridResults.firstElementChild};
+  refresh(filters(), startedOnBatch ? null : first);
 })();

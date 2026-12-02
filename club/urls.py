@@ -12,6 +12,7 @@ urlpatterns = [
     path("find/suggest/", recruiting.suggest_skill, name="suggest_skill"),
     path("me/experience/new/", recruiting.edit_job, name="add_job"),
     path("me/experience/<int:pk>/", recruiting.edit_job, name="edit_job"),
+    path("map/initial/", views.initial_sky, name="initial_sky"),
     path("map/stars/", views.star_page, name="star_page"),
     path("map/connections/", views.map_connections, name="map_connections"),
     path("map/connection-people/", views.connection_people, name="connection_people"),

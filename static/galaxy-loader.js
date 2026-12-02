@@ -68,6 +68,10 @@ function createSkyLoader(stage, sky, receive, projectChanged) {
   };
   return {
     start() { started = true; wake(); },
+    pause() {
+      started = false;
+      for (const request of active.values()) request.abort();
+    },
     focus(cluster) { area = cluster; wake(); },
     viewport(ids, closest) {
       if (closest === nearest && ids.length === visible.size && ids.every(id => visible.has(id))) return;
