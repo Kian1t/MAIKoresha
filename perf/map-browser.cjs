@@ -224,6 +224,12 @@ async function checkMap(browser, state) {
       await page.waitForFunction(() => document.querySelector(".card-relations").textContent !== "Загружаем связи…");
       const cdp = await ctx.newCDPSession(page);
       const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", {type, touchPoints: points});
+      async function startDrag(from, to) {
+        const before = await page.locator("#stars").evaluate(el => el.style.transform);
+        await touch("touchStart", [from]);
+        await touch("touchMove", [to]);
+        await page.waitForFunction(previous => document.getElementById("stars").style.transform !== previous, before);
+      }
       const empty = await page.evaluate(() => {
         for (let y = 130; y < innerHeight - 80; y += 24) {
           for (let x = 35; x < innerWidth - 65; x += 24) {
@@ -233,18 +239,14 @@ async function checkMap(browser, state) {
         }
       });
       assert.ok(empty, "Expected exposed map background beside the pinned card");
-      await touch("touchStart", [empty]);
-      await touch("touchMove", [{...empty, x: empty.x + 14}]);
-      await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"), null, {timeout: 5000});
+      await startDrag(empty, {...empty, x: empty.x + 14});
       assert.equal(await page.locator("#star-card").isVisible(), false);
       await touch("touchEnd", []);
       const start = await pickStar();
       assert.ok(start);
       const a = {x: start.x + 18, y: start.y, id: 1};
       const b = {x: start.x + 42, y: start.y + 12, id: 2};
-      await touch("touchStart", [{x: start.x, y: start.y, id: 1}]);
-      await touch("touchMove", [a]);
-      await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"), null, {timeout: 5000});
+      await startDrag({x: start.x, y: start.y, id: 1}, a);
       const hit = await page.evaluate(({x, y}) => ({
         top: document.elementFromPoint(x, y)?.closest(".map-star")?.dataset.person,
         buttons: document.elementsFromPoint(x, y).filter(el => el.matches(".map-star")).map(el => el.dataset.person),
@@ -255,24 +257,26 @@ async function checkMap(browser, state) {
       await touch("touchStart", [a, b]);
       await touch("touchMove", [a, {...b, x: b.x + 8}]);
       await page.waitForFunction(value => document.querySelector("#scale").textContent !== value, initialScale);
+      const firstButton = page.locator(".map-star:not([hidden])").first();
+      await firstButton.focus();
+      const firstId = await firstButton.getAttribute("data-person");
       await page.keyboard.press("Tab");
-      assert.equal(await page.locator("#star-stage.moving-overview").count(), 0);
+      const nextId = await page.evaluate(() => document.activeElement?.dataset.person);
+      assert.ok(nextId && nextId !== firstId, "Tab should reach the next star while pinching");
       await touch("touchEnd", []);
       assert.ok(await page.locator(".map-star:visible").count());
       for (const [command, eventName] of [["touchEnd", "pointerup"], ["touchCancel", "pointercancel"]]) {
         const again = await pickStar();
-        await touch("touchStart", [{x: again.x, y: again.y, id: 1}]);
-        await touch("touchMove", [{x: again.x + 14, y: again.y, id: 1}]);
-        await page.waitForFunction(() => document.querySelector("#star-stage.moving-overview"));
+        await startDrag({x: again.x, y: again.y, id: 1}, {x: again.x + 14, y: again.y, id: 1});
         await page.evaluate(type => {
           window.mapReleased = false;
-          window.addEventListener(type, () => {
-            window.mapReleased = !document.querySelector("#star-stage.moving-overview") &&
-              [...document.querySelectorAll(".map-star:not(.under-touch):not(.self):not([hidden])")].some(button => {
-                const rect = button.getBoundingClientRect();
-                return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-                  ?.closest(".map-star") === button;
-              });
+          window.addEventListener(type, event => {
+            window.mapReleased = [...document.querySelectorAll(".map-star:not(.self):not([hidden])")].some(button => {
+              const rect = button.getBoundingClientRect();
+              const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+              return Math.hypot(x - event.clientX, y - event.clientY) >= 30 &&
+                document.elementFromPoint(x, y)?.closest(".map-star") === button;
+            });
           }, {once: true});
         }, eventName);
         await touch(command, []);

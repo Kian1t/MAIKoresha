@@ -12,10 +12,10 @@ function launch() {
   return chromium.launch({channel: process.env.PERF_BROWSER_CHANNEL || undefined, headless: true});
 }
 
-async function context(browser, storageState) {
+async function context(browser, storageState, options = {}) {
   const ctx = await browser.newContext({
     viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-    locale: "ru-RU", storageState,
+    locale: "ru-RU", storageState, ...options,
   });
   if (!storageState && process.env.PERF_SESSION) await ctx.addCookies([{
     url: origin, name: process.env.PERF_COOKIE_NAME || "mai_demo_sessionid", value: process.env.PERF_SESSION,

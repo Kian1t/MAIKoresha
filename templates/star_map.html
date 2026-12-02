@@ -4,13 +4,13 @@
 {% block body_class %}cosmos{% endblock %}
 {% block people_assets %}
 <link rel="stylesheet" href="{% static 'card-size.css' %}"><script defer src="{% static 'directory-size.js' %}"></script>
-<link rel="stylesheet" href="{% static 'star-map.css' %}?v=touch-overview">
+<link rel="stylesheet" href="{% static 'star-map.css' %}?v=star-plane">
 <script defer src="{% static 'galaxy-loader.js' %}?v=shared-views"></script>
-<script defer src="{% static 'star-card.js' %}?v=paths"></script>
+<script defer src="{% static 'star-card.js' %}?v=map-gestures"></script>
 <script defer src="{% static 'map-connections.js' %}?v=route-input-3"></script>
 <script defer src="{% static 'sky-background.js' %}?v=1"></script>
 <script defer src="{% static 'territories.js' %}?v=3"></script>
-<script defer src="{% static 'star-map.js' %}?v=shared-views"></script>
+<script defer src="{% static 'star-map.js' %}?v=star-plane"></script>
 {% endblock %}
 {% block people_content %}
 <section class="observatory" aria-labelledby="map-title"{% if people_view == "directory" %} hidden{% endif %}>

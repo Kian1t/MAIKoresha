@@ -123,5 +123,6 @@ function createStarCard(stage, selectProject, openCircle) {
     if (!card.contains(event.target) && !event.target.closest(".map-star")) close();
   });
   connections.addEventListener("toggle", place);
-  return {open, close, leave, place};
+  function closePreview() { if (!pinned && selected) close(); }
+  return {open, close, closePreview, leave, place};
 }

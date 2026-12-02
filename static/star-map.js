@@ -22,13 +22,14 @@ function startStarMap(sky) {
     document.getElementById("connection-title").focus({preventScroll: true});
   });
   const camera = {x: 0, y: 0, k: 1};
-  const bounds = {w: Math.max(...sky.galaxies.map(g => g.x + g.w)), h: Math.max(...sky.galaxies.map(g => g.y + g.h))};
+  const bounds = {w: Math.max(1, ...sky.galaxies.map(g => g.x + g.w)), h: Math.max(1, ...sky.galaxies.map(g => g.y + g.h))};
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
   let w, h, fit, self, frame, layerX = 0, layerY = 0, selectedProject = "", team = new Set(), filtered = false;
-  let index, gestureEnded = -Infinity, animation;
+  let index, gestureEnded = -Infinity, animation, layerScale, waitForMouseMove = false;
   let overlay = "overview", filterText = "", filterStatus = "", availability = "";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const forcedColors = matchMedia("(forced-colors: active)");
+  forcedColors.addEventListener("change", invalidate);
   const openings = new Map();
   const mast = document.querySelector(".mast");
   let headerHeight = mast.getBoundingClientRect().height;
@@ -148,6 +149,7 @@ function startStarMap(sky) {
     }
   }
   function receive(people) {
+    const buttons = document.createDocumentFragment();
     for (const p of people) {
       const c = regions.get(p.region);
       if (!c) continue;
@@ -178,7 +180,9 @@ function startStarMap(sky) {
         badge.innerHTML = '<b aria-hidden="true">＋</b><span>Ищу команду</span>';
         el.append(badge);
       }
-      const item = {person: p, c, ...starPosition(p.id, c), el};
+      const item = {person: p, c, ...starPosition(p.id, c), el, lastAvailability: ""};
+      el.style.left = item.x / bounds.w * 100 + "%";
+      el.style.top = item.y / bounds.h * 100 + "%";
       stars.set(p.id, item);
       if (p.self) self = item;
       el.onclick = event => {
@@ -188,14 +192,18 @@ function startStarMap(sky) {
         invalidate();
       };
       el.onpointerenter = event => {
-        if (overlay !== "connections" && event.pointerType === "mouse" && !event.buttons) card.open(item, false);
+        if (waitForMouseMove || animation || event.pointerType !== "mouse" || event.buttons) return;
+        if (overlay !== "connections") card.open(item, false);
         invalidate();
       };
-      el.onpointerleave = () => { card.leave(); invalidate(); };
+      el.onpointerleave = () => {
+        if (!waitForMouseMove) { card.leave(); invalidate(); }
+      };
       el.onfocus = el.onblur = invalidate;
       el.hidden = true;
-      layer.append(el);
+      buttons.append(el);
     }
+    layer.append(buttons);
     invalidate();
   }
   const loader = createSkyLoader(stage, sky, receive, ids => { team = ids; invalidate(); });
@@ -215,7 +223,10 @@ function startStarMap(sky) {
   }
   function groupLabel(c, cx, cy, radius, detail, labels, hudTop) {
     c.el.classList.toggle("cluster-detail", detail);
-    if (radius <= 19 || !c.territory.visible) { c.el.hidden = true; return; }
+    if (radius <= 19 || !c.territory.visible) {
+      if (!c.el.hidden) c.el.hidden = true;
+      return;
+    }
     const half = c.label.length * (detail ? 3.8 : 3.4) + 10;
     const left = half + 8, right = w - half - 8;
     const top = hudTop + 48, bottom = h - 85;
@@ -240,7 +251,7 @@ function startStarMap(sky) {
     if (!selfPointer || !self) return;
     if (visible) {
       if (document.activeElement === selfPointer) self.el.focus({preventScroll: true});
-      selfPointer.hidden = true;
+      if (!selfPointer.hidden) selfPointer.hidden = true;
       return;
     }
 
@@ -289,8 +300,8 @@ function startStarMap(sky) {
     }
   }
 
-  // One reusable sprite per territory while touch input owns a dense overview.
-  function dragSprite(cluster) {
+  // The visual and its native hit target share the same world coordinates.
+  function starSprite(cluster) {
     if (cluster.sprite) return cluster.sprite;
     const sprite = document.createElement("canvas");
     sprite.width = sprite.height = 76;
@@ -317,20 +328,22 @@ function startStarMap(sky) {
   }
 
   function draw() {
-    // Panning translates the complete star layer once. Each button keeps its
-    // scaled world position until the zoom changes, including across filters.
+    // Buttons keep percentage positions and constant screen-sized hit areas.
+    // A zoom changes the coordinate plane once, even with every region loaded.
     layerX = w / 2 - camera.x * camera.k;
     layerY = h / 2 - camera.y * camera.k;
     layer.style.transform = "translate(" + layerX + "px," + layerY + "px)";
+    if (layerScale !== camera.k) {
+      layerScale = camera.k;
+      layer.style.width = bounds.w * layerScale + "px";
+      layer.style.height = bounds.h * layerScale + "px";
+    }
     pen.clearRect(0, 0, w, h);
     drawSkyBackground(pen, camera, w, h);
     const detail = camera.k >= Math.max(.55, fit * 1.4);
     const portraits = camera.k >= 2;
-    const touches = [...pointers.values()];
-    const movingOverview = !detail && stars.size > 250 && dragged && touches.length && !keyboardDuringDrag &&
-      touches.every(p => p.touch) && !forcedColors.matches && !filtered && overlay === "overview";
-    stage.classList.toggle("moving-overview", Boolean(movingOverview));
-    const focused = document.activeElement;
+    const spriteOverview = !detail && stars.size > 250 && !forcedColors.matches && !filtered && overlay === "overview";
+    stage.classList.toggle("sprite-overview", spriteOverview);
     stage.classList.toggle("dense-overview", !detail);
     stage.classList.toggle("show-portraits", portraits);
     stage.classList.toggle("overlay-active", filtered || overlay === "connections");
@@ -371,37 +384,26 @@ function startStarMap(sky) {
       const visible = item === self
         ? within(item.sx, item.sy, 0) && item.sy >= headerHeight && item.sy < h - 64
         : within(item.sx, item.sy);
-      if (movingOverview && item !== self && item.el !== focused) {
-        // Retain every real hit target under a finger, even across a two-finger pinch.
-        const underTouch = visible && touches.some(p => Math.abs(p.x - item.sx) <= 11 && Math.abs(p.y - item.sy) <= 11);
-        item.el.classList.toggle("under-touch", underTouch);
-        if (!underTouch) {
-          if (visible) {
-            const size = 32 + 12 * (id * .618033989 % 1);
-            pen.globalAlpha = .65 + (id * .414213562 % 1) * .35;
-            pen.drawImage(dragSprite(item.c), item.sx - size / 2, item.sy - size / 2, size, size);
-          }
-          continue;
-        }
-      }
       if (item.el.hidden === visible) item.el.hidden = !visible;
-      if (visible && item.scale !== camera.k) {
-        transform(item.el, item.x * camera.k, item.y * camera.k);
-        item.scale = camera.k;
-      }
       if (item === self) {
         drawSelfPointer(visible, hudTop);
         item.el.classList.toggle("label-right", item.sx < 20);
       }
       if (!visible) continue;
-      visibleStars.push(item);
-      item.el.classList.toggle("highlight", overlay === "connections" ? network.highlighted.has(id) : filtered && matches.has(id));
       item.el.classList.toggle("label-left", item.sx > w - (item === self ? 20 : 140));
       if (item.lastAvailability !== availability) {
         item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
           item.c.full, availability && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
         item.lastAvailability = availability;
       }
+      if (spriteOverview && item !== self) {
+        const size = 32 + 12 * (id * .618033989 % 1);
+        pen.globalAlpha = .65 + (id * .414213562 % 1) * .35;
+        pen.drawImage(starSprite(item.c), item.sx - size / 2, item.sy - size / 2, size, size);
+        continue;
+      }
+      visibleStars.push(item);
+      item.el.classList.toggle("highlight", overlay === "connections" ? network.highlighted.has(id) : filtered && matches.has(id));
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
     pen.globalAlpha = 1;
@@ -419,7 +421,7 @@ function startStarMap(sky) {
       }
       pen.strokeStyle = "rgba(255,215,145,.7)"; pen.stroke();
       position(projectNode, x, y, within(x, y, 80));
-    } else projectNode.hidden = true;
+    } else if (!projectNode.hidden) projectNode.hidden = true;
     for (const item of openings.values()) {
       const [x, y] = screen(item.x, item.y);
       const relevant = overlay === "connections" ? network.highlighted.has(item.owner) : matches.has(item.owner);
@@ -431,6 +433,7 @@ function startStarMap(sky) {
     card.place();
   }
   function aim(x, y, k, animate = true) {
+    waitForMouseMove = true;
     const to = {x, y, k: Math.max(.025, Math.min(4, k))};
     animation = animate && !reduced.matches ? {from: {...camera}, to, start: performance.now()} : null;
     if (!animation) Object.assign(camera, to);
@@ -481,6 +484,8 @@ function startStarMap(sky) {
   }
   function zoomTo(k, x, y, targetX = x, targetY = y) {
     animation = null;
+    waitForMouseMove = true;
+    card.closePreview();
     const next = Math.max(.025, Math.min(4, k));
     camera.x += (x - w / 2) / camera.k - (targetX - w / 2) / next;
     camera.y += (y - h / 2) / camera.k - (targetY - h / 2) / next;
@@ -501,14 +506,14 @@ function startStarMap(sky) {
     loader.viewport(ids, nearest);
   }
   const pointers = new Map();
-  let dragged = false, previous, keyboardDuringDrag = false;
+  let dragged = false, previous;
   function gesture() {
     const [a, b] = pointers.values();
     return b ? {x:(a.x+b.x)/2, y:(a.y+b.y)/2, span: Math.hypot(a.x-b.x,a.y-b.y)} : {...a, span:0};
   }
   function point(e) {
     const box = stage.getBoundingClientRect();
-    return {x:e.clientX-box.left, y:e.clientY-box.top, touch:e.pointerType === "touch"};
+    return {x:e.clientX-box.left, y:e.clientY-box.top};
   }
   stage.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
@@ -516,12 +521,19 @@ function startStarMap(sky) {
     pointers.set(e.pointerId, point(e)); previous = gesture();
     if (pointers.size === 1) {
       dragged = false;
-      keyboardDuringDrag = false;
       gestureEnded = -Infinity; // A fresh press can activate a star immediately after release.
     }
   });
   stage.addEventListener("pointermove", e => {
-    if (!pointers.has(e.pointerId)) return;
+    if (!pointers.has(e.pointerId)) {
+      // Camera motion can move dozens of stars under a stationary mouse.
+      if (waitForMouseMove && !animation && e.pointerType === "mouse" && !e.buttons) {
+        waitForMouseMove = false;
+        const star = e.target.closest(".map-star");
+        if (star && overlay !== "connections") { card.open(stars.get(Number(star.dataset.person)), false); invalidate(); }
+      }
+      return;
+    }
     pointers.set(e.pointerId, point(e));
     const now = gesture();
     if (!dragged && pointers.size === 1 && Math.hypot(now.x-previous.x, now.y-previous.y) < 4) return;
@@ -535,19 +547,8 @@ function startStarMap(sky) {
     if (pointers.size) previous = gesture();
     if (!dragged) return;
     gestureEnded = performance.now();
-    if (!pointers.size && stage.classList.contains("moving-overview")) {
-      // The next contact is hit-tested before a scheduled animation frame can run.
-      cancelAnimationFrame(frame);
-      frame = 0;
-      draw();
-    } else invalidate();
+    invalidate();
   }
-  document.addEventListener("keydown", () => {
-    if (stage.classList.contains("moving-overview")) {
-      keyboardDuringDrag = true;
-      draw(); // Restore all buttons before native keyboard focus moves.
-    }
-  }, true);
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
   stage.addEventListener("click", e => {
@@ -556,7 +557,7 @@ function startStarMap(sky) {
     network.pickEdge(p.x, p.y);
   });
   stage.addEventListener("wheel", e => {
-    e.preventDefault(); const p = point(e); zoomTo(camera.k * (e.deltaY < 0 ? 1.16 : 1/1.16), p.x, p.y); prioritizeView();
+    e.preventDefault(); const p = point(e); zoomTo(camera.k * (e.deltaY < 0 ? 1.16 : 1/1.16), p.x, p.y);
   }, {passive:false});
   function cameraButton(id, action) {
     const button = document.getElementById(id);
@@ -580,8 +581,8 @@ function startStarMap(sky) {
       if (!event.detail || performance.now() - lastTouch > 700) action();
     });
   }
-  cameraButton("zoom-in", () => { zoomTo(camera.k*1.35,w/2,h/2); prioritizeView(); });
-  cameraButton("zoom-out", () => { zoomTo(camera.k/1.35,w/2,h/2); prioritizeView(); });
+  cameraButton("zoom-in", () => zoomTo(camera.k*1.35,w/2,h/2));
+  cameraButton("zoom-out", () => zoomTo(camera.k/1.35,w/2,h/2));
   cameraButton("overview", overview);
   const returnToSelf = () => home();
   cameraButton("self-pointer", returnToSelf);
