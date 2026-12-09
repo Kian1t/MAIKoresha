@@ -1,6 +1,6 @@
 <section id="experience" class="workplaces">
   <div class="section-title"><h2>Где работаю и работал</h2>
-    {% if manage %}<a class="button outline" href="{% url 'add_job' %}{% if manage %}?section=settings{% endif %}">Добавить место работы</a>{% endif %}
+    {% if manage %}<a class="button outline" href="{% url 'add_job' %}?section=settings" data-add-workplace>Добавить место работы</a>{% endif %}
   </div>
   {% if manage %}<p class="muted">Участники видят опубликованные записи в профиле, каталоге и на карте. Одно текущее место можно выбрать для показа возле ника.</p>{% endif %}
   {% for job in jobs %}

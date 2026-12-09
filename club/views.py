@@ -21,7 +21,7 @@ from projects.models import ProjectCover, TeamOpening
 from projects.recruitment import attach_project_cards, published_projects
 
 from . import galaxies
-from .forms import ProfileCompletionForm, ProfileForm, ProjectForm
+from .forms import JobForm, ProfileCompletionForm, ProfileForm, ProjectForm
 from .signin import profile_complete
 from .imported_profile import aggregate_fields
 from .map_connections import MAX_DISTANCE, PAGE_SIZE, connection_options, find_connections, path_page
@@ -273,6 +273,7 @@ def edit_profile(request, member):
         })
     return render(request, "edit.html", {
         "form": form, "title": "Настройки профиля", "profile": profile, "connections": connections, "account_tab": "profile",
+        "add_workplace": JobForm() if profile else None,
         "messages": page_messages,
         "editor_fields": [field for field in form if field.name not in form.link_fields.values()],
         "imported_fields": aggregate_fields(form.linked_accounts.values()),

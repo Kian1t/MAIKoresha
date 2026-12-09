@@ -25,6 +25,15 @@ async function check(browser, fixture) {
     await Promise.all([tab.waitForNavigation(), tab.getByRole("button", {name: "Сохранить", exact: true}).click()]);
     assert.equal(await tab.locator(".errorlist").count(), 0);
   };
+  const addJob = page.getByRole("link", {name: "Добавить место работы", exact: true});
+  const jobDialog = page.getByRole("dialog", {name: "Добавить место работы"});
+  async function saveJob(company) {
+    await jobDialog.getByRole("button", {name: "Сохранить", exact: true}).click();
+    await jobDialog.waitFor({state: "hidden"});
+    await page.locator("#experience").getByText(company, {exact: true}).waitFor();
+    assert.equal(page.url(), origin + editorPath);
+    assert.ok(await addJob.evaluate(link => link === document.activeElement));
+  }
   const fits = async tab => assert.ok(await tab.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth), "Horizontal overflow at " + width);
   const card = other.locator('#directory-results [data-person="' + owner + '"]');
@@ -59,7 +68,14 @@ async function check(browser, fixture) {
     assert.match(await other.locator(".career-statuses").innerText(), /Ищу стажировку/);
 
     await go(page, editorPath);
-    await page.getByRole("link", {name: "Добавить место работы", exact: true}).click();
+    const profileName = page.locator('[name=name]');
+    await profileName.fill(name + " черновик");
+    const navigations = [];
+    const record = request => { if (request.isNavigationRequest()) navigations.push(request.url()); };
+    page.on("request", record);
+    await addJob.click();
+    await jobDialog.waitFor();
+    await fits(page);
     assert(await page.locator("[name=is_current]").isChecked());
     assert(!await page.locator("[name=can_tell]").isChecked() && !await page.locator("[name=can_refer]").isChecked());
     await page.getByRole("combobox").fill("сбербанк");
@@ -69,15 +85,23 @@ async function check(browser, fixture) {
     await sber.click();
     await page.locator("[name=role]").fill("Системный аналитик");
     await page.locator("[name=can_tell]").check();
-    await save(page);
+    await saveJob("Сбер");
+    assert.deepEqual(navigations, []);
+    assert.equal(await profileName.inputValue(), name + " черновик");
+    await profileName.fill(name);
+    page.off("request", record);
     await go(other, profilePath);
     assert(await other.locator(".profile-name img.company-logo").isVisible());
     await go(page, editorPath);
-    await page.locator("#experience a").first().click();
+    await addJob.click();
+    await jobDialog.getByRole("combobox").fill("Черновик места работы");
+    await jobDialog.getByRole("button", {name: "Отмена", exact: true}).click();
+    await addJob.click();
+    assert.equal(await jobDialog.getByRole("combobox").inputValue(), "");
     await page.getByRole("combobox").fill(unknown);
     await page.locator("[name=role]").fill("Python-разработчик");
     await page.locator("[name=can_refer]").check();
-    await save(page);
+    await saveJob(unknown);
     await page.locator('[name=seeking][value=project]').check();
     await save(page);
     for (const status of ["internship", "project"]) await find([["seeking", status], ["skill", "python"]]);

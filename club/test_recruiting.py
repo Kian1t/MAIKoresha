@@ -98,6 +98,26 @@ class RecruitingTests(TestCase):
         self.client.post(url, {"action": "delete"})
         self.assertFalse(WorkExperience.objects.exists())
 
+    def test_add_from_settings_updates_only_workplaces_and_keeps_standalone_form(self):
+        url = reverse("add_job", query={"section": "settings"})
+        payload = {"organization": "Сбербанк", "role": "Аналитик", "work_flags": "1",
+                   "is_current": "on", "is_visible": "on"}
+        ajax = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+        invalid = self.client.post(url, {**payload, "start": "2999-01"}, **ajax)
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIn("Начало работы не может быть в будущем.", invalid.json()["html"])
+        self.assertFalse(self.profile.jobs.exists())
+        result = self.client.post(url, payload, **ajax)
+        self.assertEqual(result.status_code, 200)
+        markup = result.json()["html"]
+        self.assertIn('id="experience"', markup)
+        self.assertNotIn("<html", markup)
+        self.assertIn("Аналитик", markup)
+        self.assertEqual(self.profile.jobs.get().company_name, "Сбер")
+        self.assertContains(self.client.get(url), 'id="editor-form"')
+        self.assertRedirects(self.client.post(url, {**payload, "organization": "Лаборатория"}),
+                             reverse("edit_profile", query={"section": "settings"}, fragment="experience"))
+
     def test_project_and_availability_filters_combine_with_skills_on_both_views(self):
         from projects.models import TeamOpening
         other = Profile.objects.get(member__user=self.reader)

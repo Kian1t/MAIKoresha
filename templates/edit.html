@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
-{% block head %}{% if openings %}<script defer src="{% static 'opening-editor.js' %}"></script>{% elif connections %}<script defer src="{% static 'profile-editor.js' %}?v=draft"></script>{% elif job_editor %}<script defer src="{% static 'company-picker.js' %}"></script>{% endif %}{% endblock %}
+{% block head %}
+{% if openings %}<script defer src="{% static 'opening-editor.js' %}"></script>{% elif connections %}<script defer src="{% static 'profile-editor.js' %}?v=draft"></script>{% endif %}
+{% if job_editor or add_workplace %}<script defer src="{% static 'company-picker.js' %}?v=job-dialog"></script>{% endif %}
+{% if add_workplace %}<script defer src="{% static 'add-workplace.js' %}"></script>{% endif %}
+{% endblock %}
 {% block title %}{{ title }} · {{ active_product.name }}{% endblock %}
 {% block content %}
 {% if active_product.namespace == 'projects' %}<a class="crumb" href="{% url 'projects:index' %}">Все проекты</a>{% elif not account_tab %}<a class="crumb" href="{% url 'directory' %}">Каталог участников</a>{% endif %}
@@ -10,8 +14,8 @@
 </div>{% else %}<h1>{{ title }}</h1>{% endif %}
 <p class="muted">{{ intro }}</p></header>
 <div class="edit-form">{% if connections %}{% include "avatar_settings.html" %}{% endif %}<form id="editor-form" method="post"{% if connections %} data-draft-key="profile-draft:{{ avatar_member.pk }}"{% endif %}{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
-{{ form.non_field_errors }}
 {% if job_editor %}{% include "job_fields.html" %}{% else %}
+{{ form.non_field_errors }}
 {% for field in editor_fields|default:form %}
 {% if field.name == 'skills' and connections %}{% include "workplaces.html" with manage=True jobs=profile.jobs.all %}{% endif %}
 {% if field.name == 'skills' or field.name == 'technologies' %}<fieldset class="field"{% if connections %} id="profile-skills"{% endif %}><legend>{{ field.label }}{% if not field.field.required %} <small>необязательно</small>{% endif %}</legend>{{ field.errors }}
@@ -33,6 +37,7 @@
 <button type="button" id="add-opening" class="button outline" hidden>Добавить ещё роль</button></section>
 {% endif %}
 </form>
+{% if add_workplace %}{% include "add_workplace.html" with form=add_workplace %}{% endif %}
 {% if connections %}{% include "connections.html" %}{% endif %}
 {% if connections %}<p id="profile-draft-status" class="muted" role="status"></p>{% endif %}
 <div class="form-foot"><button class="button" form="editor-form" type="submit">Сохранить</button><a class="text-link"{% if connections %} id="cancel-profile-edit"{% endif %} href="{{ cancel_url }}">Отмена</a></div>

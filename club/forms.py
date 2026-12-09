@@ -2,11 +2,47 @@ import re
 from urllib.parse import urlsplit
 
 from django import forms
+from django.utils import timezone
 
-from .models import Contribution, Profile, Project, Skill
+from .models import Contribution, Profile, Project, Skill, WorkExperience
 from .groups import parse_group
 from .thumbnails import MAX_BYTES, webp
 from projects.covers import repository_url
+
+
+class JobForm(forms.ModelForm):
+    class Meta:
+        model = WorkExperience
+        fields = ["organization", "role", "is_current", "is_primary", "can_tell", "can_refer",
+                  "is_visible", "start", "end", "description"]
+        labels = {"organization": "Компания", "role": "Должность"}
+        widgets = {
+            "start": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
+            "end": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in ("start", "end"):
+            self.fields[field].input_formats = ["%Y-%m"]
+        self.fields["organization"].widget.attrs.update({"autocomplete": "off", "data-company-input": ""})
+
+    def clean(self):
+        data = super().clean()
+        if data.get("is_current"):
+            data["end"] = None
+        else:
+            data["can_refer"] = False
+        if not (data.get("is_current") and data.get("is_visible")):
+            data["is_primary"] = False
+        start, end = data.get("start"), data.get("end")
+        today = timezone.localdate()
+        if start and start > today:
+            self.add_error("start", "Начало работы не может быть в будущем.")
+        if end and (end > today or (start and end < start)):
+            self.add_error("end", "Укажите месяц от начала работы до текущего месяца.")
+        return data
 
 
 class ProfileForm(forms.ModelForm):

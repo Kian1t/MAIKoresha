@@ -7,12 +7,13 @@ from django.db import transaction
 from django.db.models import Min, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.templatetags.static import static
-from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from .companies import directory, normalized
+from .forms import JobForm
 from .models import Profile, Skill, SkillSuggestion, WorkExperience
 from .search import public_jobs, published_profiles, search_context
 from .views import member_only
@@ -25,41 +26,6 @@ def skill_key(name):
 @member_only
 def map_results(request, member):
     return render(request, "map_results.html", search_context(request.GET, member=member, include_choices=False))
-
-
-class JobForm(forms.ModelForm):
-    class Meta:
-        model = WorkExperience
-        fields = ["organization", "role", "is_current", "is_primary", "can_tell", "can_refer",
-                  "is_visible", "start", "end", "description"]
-        labels = {"organization": "Компания", "role": "Должность"}
-        widgets = {
-            "start": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
-            "end": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
-            "description": forms.Textarea(attrs={"rows": 3}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in ("start", "end"):
-            self.fields[field].input_formats = ["%Y-%m"]
-        self.fields["organization"].widget.attrs.update({"autocomplete": "off", "data-company-input": ""})
-
-    def clean(self):
-        data = super().clean()
-        if data.get("is_current"):
-            data["end"] = None
-        else:
-            data["can_refer"] = False
-        if not (data.get("is_current") and data.get("is_visible")):
-            data["is_primary"] = False
-        start, end = data.get("start"), data.get("end")
-        today = timezone.localdate()
-        if start and start > today:
-            self.add_error("start", "Начало работы не может быть в будущем.")
-        if end and (end > today or (start and end < start)):
-            self.add_error("end", "Укажите месяц от начала работы до текущего месяца.")
-        return data
 
 
 @member_only
@@ -98,6 +64,7 @@ def edit_job(request, member, pk=None):
                   if in_settings else reverse("person", args=[profile.pk]))
     jobs = profile.jobs
     data = request.POST.copy() if request.method == "POST" else None
+    inline = in_settings and pk is None and data is not None and request.headers.get("X-Requested-With") == "XMLHttpRequest"
     with transaction.atomic() if data is not None else nullcontext():
         if data is not None:
             # Serialize changes to the chosen workplace, including deletion and replacement.
@@ -120,7 +87,13 @@ def edit_job(request, member, pk=None):
                     jobs.filter(is_primary=True).exclude(pk=pk).update(is_primary=False)
                 form.save()
             ensure_primary(profile)
-            return redirect(return_url)
+            if not inline:
+                return redirect(return_url)
+            workplaces = list(jobs.all())
+    if inline:
+        if form.errors:
+            return JsonResponse({"html": render_to_string("job_fields.html", {"form": form})}, status=422)
+        return JsonResponse({"html": render_to_string("workplaces.html", {"jobs": workplaces, "manage": True})})
     return render(request, "edit.html", {
         "job_editor": True, "form": form, "title": "Редактировать место работы" if pk else "Добавить место работы",
         "intro": "Для добавления достаточно компании и должности.",

@@ -1,5 +1,5 @@
 // Both search and the workplace editor accept free text, including with JS disabled.
-for (const picker of document.querySelectorAll("[data-companies]")) {
+function setupCompanyPicker(picker) {
   const input = picker.querySelector("[data-company-input]");
   const list = picker.querySelector(".company-suggestions");
   list.id = input.id + "-options";
@@ -58,6 +58,7 @@ for (const picker of document.querySelectorAll("[data-companies]")) {
   }
   function schedule() {
     close();
+    if (input.form?.elements.work_flags && !input.value.trim()) return;
     timer = setTimeout(suggest, 140);
   }
   input.addEventListener("focus", schedule);
@@ -85,20 +86,23 @@ for (const picker of document.querySelectorAll("[data-companies]")) {
   close();
 }
 
-const jobForm = document.querySelector("form:has([name=work_flags])");
-if (jobForm) {
-  function jobOptions() {
-    const {is_current, is_visible} = jobForm.elements;
-    for (const [selector, show] of [
-      ["[data-end-month]", !is_current.checked],
-      ["[data-primary-choice]", is_current.checked && is_visible.checked],
-      ["[data-referral-choice]", is_current.checked],
-    ]) {
-      const row = jobForm.querySelector(selector);
-      row.hidden = !show;
-      row.querySelector("input").disabled = !show;
-    }
+document.querySelectorAll("[data-companies]").forEach(setupCompanyPicker);
+
+function updateJobOptions(form) {
+  const {is_current, is_visible} = form.elements;
+  for (const [selector, show] of [
+    ["[data-end-month]", !is_current.checked],
+    ["[data-primary-choice]", is_current.checked && is_visible.checked],
+    ["[data-referral-choice]", is_current.checked],
+  ]) {
+    const row = form.querySelector(selector);
+    row.hidden = !show;
+    row.querySelector("input").disabled = !show;
   }
-  jobForm.addEventListener("change", jobOptions);
-  jobOptions();
+}
+for (const form of document.querySelectorAll("form:has([name=work_flags])")) {
+  form.addEventListener("change", event => {
+    if (["is_current", "is_visible"].includes(event.target.name)) updateJobOptions(form);
+  });
+  updateJobOptions(form);
 }

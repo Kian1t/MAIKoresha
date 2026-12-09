@@ -285,3 +285,14 @@ h1, h2, h3 { font-weight: 580; letter-spacing: -.045em; }
 .company-suggestions { max-height:12rem; overflow-y:auto; overscroll-behavior:contain; padding:.25rem; border:1px solid var(--line); border-radius:12px; background:#1b2028; margin:.3rem 0; }
 .company-suggestions button { width:100%; display:flex; align-items:center; gap:.55rem; min-height:38px; padding:.4rem .6rem; border:0; color:var(--ink); background:transparent; text-align:left; font:inherit; border-radius:8px; overflow-wrap:anywhere; cursor:pointer; }
 .company-suggestions button:hover, .company-suggestions [aria-selected=true] { background:#ffffff14; }
+#add-workplace { width:min(580px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:hidden;
+  padding:clamp(16px,4vw,24px); border:1px solid var(--line); border-radius:22px;
+  background:#151922; color:var(--ink); box-shadow:0 12px 48px #0008; }
+#add-workplace:not([open]) { display:none; }
+#add-workplace[open], #add-workplace form { display:flex; flex-direction:column; min-height:0; }
+#add-workplace [data-job-fields] { overflow:auto; overscroll-behavior:contain; padding:2px; }
+#add-workplace::backdrop { background:#08090bc0; }
+#add-workplace h2 { margin:0 0 1rem; font-size:clamp(1.3rem,4vw,1.65rem); }
+#add-workplace [type=submit]:disabled { opacity:.65; }
+#add-workplace .form-foot { flex:none; margin-top:.75rem; flex-wrap:wrap; }
+.workplace-error { color:#ffb4ad; margin:.75rem 0; }
