@@ -1,8 +1,10 @@
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from club.models import Contribution, Membership, Profile, Project, Skill
 from .models import TeamOpening
@@ -17,6 +19,27 @@ class ProjectsTests(TestCase):
         self.reader = get_user_model().objects.create_user("reader")
         self.peer = Profile.objects.create(member=Membership.objects.create(user=self.reader, is_active=True), name="Коллега", study_group="М8О-102БВ-26")
         self.client.force_login(self.author)
+
+    def test_storefront_collections_keep_legacy_projects_in_catalog(self):
+        recent = Project.objects.create(owner=self.owner, title="Новая карта", description="Описание новой карты")
+        old = Project.objects.create(owner=self.owner, title="Старая карта", created_at=timezone.now() - timedelta(days=8))
+        legacy = Project.objects.create(owner=self.peer, title="Портал", created_at=None)
+        TeamOpening.objects.create(project=old, role="Дизайнер")
+        TeamOpening.objects.create(project=legacy, role="Стажёр", closed=True)
+        url = reverse("projects:index")
+
+        catalog = self.client.get(url)
+        self.assertEqual(catalog.context["projects"], [legacy, old, recent])
+        self.assertContains(catalog, "В центре внимания")
+        self.assertNotContains(catalog, recent.description)
+        self.assertNotContains(catalog, "Дизайнер")
+        self.assertContains(self.client.get(reverse("projects:detail", args=[old.pk])), "Дизайнер")
+
+        recruiting = self.client.get(url, {"collection": "recruiting", "q": "дизайнер"})
+        self.assertEqual(recruiting.context["projects"], [old])
+        self.assertContains(recruiting, 'name="collection" value="recruiting"')
+        weekly = self.client.get(url, {"collection": "recent", "q": "карта"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(weekly.context["projects"], [recent])
 
     def test_gallery_pages_keep_order_filters_and_visibility(self):
         projects = Project.objects.bulk_create(

@@ -104,7 +104,7 @@ def download(url, allowed_domains, *, head_only=False, accept=None, timeout=4):
         return data
 
 
-def cached_thumbnail(key, load, *, refresh=False, existing_only=False, report_pending=False):
+def cached_thumbnail(key, load, *, refresh=False, existing_only=False, report_pending=False, retry_missing_after=None):
     """Lease a cache miss outside the network request, including across worker processes."""
     def current(row):
         if report_pending and row.loading and not row.image:
@@ -112,17 +112,26 @@ def cached_thumbnail(key, load, *, refresh=False, existing_only=False, report_pe
         return bytes(row.image)
 
     now = timezone.now()
+
+    def reusable(row):
+        if refresh:
+            return False
+        if row.retry_at is not None:
+            return row.retry_at > now
+        # Older failed avatar requests have an empty image and no retry date.
+        return bool(row.image) or retry_missing_after is None
+
     hit = CachedThumbnail.objects.filter(pk=key).first()
     if existing_only and hit is None:
         return b""
-    if not refresh and hit is not None and (hit.retry_at is None or hit.retry_at > now):
+    if hit is not None and reusable(hit):
         return current(hit)
     lease = now + timedelta(seconds=45)
     with transaction.atomic():
         row, created = CachedThumbnail.objects.select_for_update().get_or_create(
             pk=key, defaults={"retry_at": lease, "loading": True})
         if not created:
-            if not refresh and (row.retry_at is None or row.retry_at > now):
+            if reusable(row):
                 return current(row)
             row.retry_at = lease
             row.loading = True
@@ -138,5 +147,7 @@ def cached_thumbnail(key, load, *, refresh=False, existing_only=False, report_pe
         image, retry = b"", timezone.now() + timedelta(minutes=10)
     except (ValidationError, ValueError, KeyError, TypeError):
         image = b""
+    if not image and retry is None and retry_missing_after is not None:
+        retry = timezone.now() + retry_missing_after
     CachedThumbnail.objects.filter(pk=key, retry_at=lease).update(image=image, retry_at=retry, loading=False)
     return image

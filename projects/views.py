@@ -1,3 +1,4 @@
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -7,6 +8,7 @@ from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods, require_safe
 
@@ -43,13 +45,25 @@ def notices(request, member):
 @member_only
 @vary_on_headers("X-Requested-With")
 def gallery(request, member, mine=False):
-    projects = project_cards(member).prefetch_related("technologies")
+    projects = published_projects()
     if mine:
-        projects = projects.filter(Q(owner__member=member) | Q(on_team=True))
+        projects = projects.filter(Q(owner__member=member) | Q(contributions__profile__member=member)).distinct()
+    collection = request.GET.get("collection")
+    if collection == "recruiting":
+        projects = projects.filter(pk__in=TeamOpening.objects.filter(closed=False).values("project_id"))
+    elif collection == "recent":
+        now = timezone.now()
+        projects = projects.filter(created_at__range=(now - timedelta(days=7), now))
+    else:
+        collection = ""
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     context = gallery_search(projects, request.GET, include_choices=not fragment)
-    attach_cached_covers(context["projects"])
-    context.update(mine=mine, member=member, gallery_url=reverse("projects:mine" if mine else "projects:index"))
+    page = context["projects"]
+    attach_cached_covers(page)
+    if not (fragment or mine or collection or context["search_open"] or request.GET.get("before")):
+        context["spotlight"] = next((project for project in page if project.cover_url), page[0] if page else None)
+    context.update(mine=mine, member=member, collection=collection,
+                   gallery_url=reverse("projects:mine" if mine else "projects:index"))
     template = "projects/gallery.html"
     if fragment:
         template = "projects/gallery_results.html"

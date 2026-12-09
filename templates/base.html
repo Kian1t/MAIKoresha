@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b0c10">
   <title>{% block title %}Мои кореша{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'club.css' %}?v=job-dialog">
-  <script src="{% static 'avatar-fallback.js' %}?v=pending-images" defer></script>
+  <link rel="stylesheet" href="{% static 'club.css' %}?v=careers-storefront">
+  <script src="{% static 'avatar-fallback.js' %}?v=storefront-cover" defer></script>
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'glass.css' %}?v=wordmarks">
   <link rel="stylesheet" href="{% static 'recruitment.css' %}?v=bell">
@@ -41,7 +41,7 @@
       {% if account_tab %}
       <button type="button" id="club-search" class="search-trigger liquid" aria-label="Поиск по настройкам" title="Поиск по настройкам" aria-haspopup="dialog" aria-controls="settings-search">
       {% elif active_product.namespace == 'projects' %}
-      <a id="club-search" class="search-trigger liquid" href="{% if gallery_url %}{{ gallery_url }}{% else %}{% url 'projects:index' %}{% endif %}{% if not search_open %}?search=1{% endif %}" aria-label="Поиск проектов" title="Поиск проектов"{% if gallery_url %} aria-controls="project-search" aria-expanded="{{ search_open|yesno:'true,false' }}"{% endif %}>
+      <a id="club-search" class="search-trigger liquid" href="{% if gallery_url %}{{ gallery_url }}{% else %}{% url 'projects:index' %}{% endif %}{% if not search_open %}?search=1{% if collection %}&amp;collection={{ collection }}{% endif %}{% endif %}" aria-label="Поиск проектов" title="Поиск проектов"{% if gallery_url %} aria-controls="project-search" aria-expanded="{{ search_open|yesno:'true,false' }}"{% endif %}>
       {% else %}
       <a id="club-search" class="search-trigger liquid" href="{% if search_open %}{{ close_search_url }}{% elif open_search_url %}{{ open_search_url }}{% else %}{% url 'home' %}?search=1{% endif %}" aria-label="Поиск участников" title="Поиск участников"{% if people_view %} aria-controls="map-search" aria-expanded="{{ search_open|yesno:'true,false' }}" data-filtered="{{ filtered|yesno:'true,false' }}"{% endif %}>
       {% endif %}
