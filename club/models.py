@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.functional import cached_property
 from .groups import parse_group
 
@@ -275,6 +276,7 @@ class Project(models.Model):
     technologies = models.ManyToManyField(Skill, verbose_name="Стек проекта", related_name="projects_using", blank=True)
     result_url = models.URLField("Ссылка на работу", max_length=500, blank=True)
     repository_url = models.URLField("Ссылка на репозиторий", max_length=500, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, null=True, editable=False)
 
     @cached_property
     def repository(self):

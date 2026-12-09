@@ -1,29 +1,48 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{% if mine %}Мои проекты{% else %}Проекты{% endif %} · МАИ Projects{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=gallery-toolbar">
+{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=project-storefront">
 <link rel="stylesheet" href="{% static 'card-size.css' %}">
 <script defer src="{% static 'directory-size.js' %}"></script>
 <script defer src="{% static 'project-search.js' %}?v=pages"></script>{% endblock %}
 {% block body_class %}projects-page{% endblock %}
 {% block content %}
-<div class="sized-cards"><h1 class="visually-hidden">{% if mine %}Мои проекты{% else %}Все проекты{% endif %}</h1>
+<div class="sized-cards project-storefront">
+<header class="storefront-header">
+  <h1>{% if mine %}Мои проекты{% else %}МАИ Projects{% endif %}</h1>
+  <a class="button" href="{% url 'projects:new' %}">Добавить проект</a>
+</header>
+<nav class="storefront-tabs" aria-label="Подборки проектов">
+  <a href="{{ gallery_url }}"{% if not collection %} aria-current="page"{% endif %}>Каталог</a>
+  <a href="{{ gallery_url }}?collection=recruiting"{% if collection == "recruiting" %} aria-current="page"{% endif %}>Ищут в команду</a>
+  <a href="{{ gallery_url }}?collection=recent"{% if collection == "recent" %} aria-current="page"{% endif %}>Новое за 7 дней</a>
+</nav>
+{% if spotlight %}
+<section class="storefront-spotlight" aria-labelledby="spotlight-title">
+  <h2 id="spotlight-title">В центре внимания</h2>
+  <a class="spotlight-card" href="{% url 'projects:detail' spotlight.pk %}">
+    {% include "projects/storefront_art.html" with project=spotlight eager=True only %}
+    <span class="spotlight-name">{{ spotlight.title }}</span>
+  </a>
+</section>
+{% endif %}
 <section id="project-search" class="project-search liquid" aria-labelledby="project-search-title"{% if not search_open %} hidden{% endif %}>
-  <div class="project-search-head"><h2 id="project-search-title">Поиск проектов</h2><a class="search-dismiss" href="{{ gallery_url }}" aria-label="Закрыть поиск">×</a></div>
+  <div class="project-search-head"><h2 id="project-search-title">Поиск проектов</h2><a class="search-dismiss" href="{{ gallery_url }}{% if collection %}?collection={{ collection }}{% endif %}" aria-label="Закрыть поиск">×</a></div>
   <form method="get" action="{{ gallery_url }}" id="project-filters" role="search" aria-label="Поиск проектов">
     <input type="hidden" name="search" value="1">
+    {% if collection %}<input type="hidden" name="collection" value="{{ collection }}">{% endif %}
     <div class="project-query"><input type="search" name="q" value="{{ project_query }}" maxlength="150" aria-label="Поисковый запрос" placeholder="Название, описание, технология, роль или автор"{% if search_open %} autofocus{% endif %}><button type="submit" class="button">Найти</button></div>
     {% if skill_options %}<fieldset class="project-skill-filter"><legend>Стек проекта и навыки открытых ролей</legend>
       <div class="skill-chips">{% for slug,name in skill_options %}<label><input type="checkbox" name="skill" value="{{ slug }}"{% if slug in selected %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div>
     </fieldset>{% endif %}
     <div class="project-search-foot"><label><input type="checkbox" name="recruiting" value="1"{% if recruiting %} checked{% endif %}> Только с открытыми ролями</label>
 
-      <a href="{{ gallery_url }}?search=1" class="text-link" id="project-search-reset"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
+      <a href="{{ gallery_url }}?search=1{% if collection %}&amp;collection={{ collection }}{% endif %}" class="text-link" id="project-search-reset"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
     </div>
   </form>
 </section>
 <div class="directory-toolbar"><output id="project-count" aria-live="polite">Найдено проектов: {{ project_count }}</output>
-  <div class="project-gallery-actions">{% include "card_sizes.html" %}<a class="button" href="{% url 'projects:new' %}">Добавить проект</a></div>
+  {% include "card_sizes.html" %}
 </div>
 <div id="project-results">{% include "projects/gallery_results.html" %}</div></div>
 {% endblock %}
