@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{% if mine %}Мои проекты{% else %}Проекты{% endif %} · МАИ Projects{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=project-storefront">
+{% block head %}<link rel="stylesheet" href="{% static 'projects.css' %}?v=spotlight-square">
 <link rel="stylesheet" href="{% static 'card-size.css' %}">
 <script defer src="{% static 'directory-size.js' %}"></script>
 <script defer src="{% static 'project-search.js' %}?v=pages"></script>{% endblock %}
@@ -21,6 +21,7 @@
 <section class="storefront-spotlight" aria-labelledby="spotlight-title">
   <h2 id="spotlight-title">В центре внимания</h2>
   <a class="spotlight-card" href="{% url 'projects:detail' spotlight.pk %}">
+    {% with image=spotlight.cover_url %}{% if image %}<img class="spotlight-backdrop" src="{{ image }}" alt="" aria-hidden="true" decoding="async">{% endif %}{% endwith %}
     {% include "projects/storefront_art.html" with project=spotlight eager=True only %}
     <span class="spotlight-name">{{ spotlight.title }}</span>
   </a>
