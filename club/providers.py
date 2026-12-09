@@ -1,7 +1,6 @@
 """Read profile data after the member authorizes the provider. Tokens stay in memory."""
 import base64
 import json
-import logging
 import re
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -10,8 +9,6 @@ import jwt
 from django.conf import settings
 from django.utils.crypto import constant_time_compare
 
-
-logger = logging.getLogger(__name__)
 
 AUTHORIZE_URLS = {
     "github": "https://github.com/login/oauth/authorize",
@@ -76,23 +73,14 @@ def github_identity(exchange, flow):
 
 def telegram_identity(exchange, flow):
     credentials = f"{settings.TELEGRAM_CLIENT_ID}:{settings.TELEGRAM_CLIENT_SECRET}".encode()
-    stage = "token_exchange"
-    try:
-        tokens = read_json(TELEGRAM_ISSUER + "/token", form=exchange, headers={
-            "Authorization": "Basic " + base64.b64encode(credentials).decode(),
-        })
-        token = tokens["id_token"]
-        stage = "signing_key_lookup"
-        key = telegram_keys.get_signing_key_from_jwt(token)
-        stage = "id_token_validation"
-        info = jwt.decode(token, key.key, algorithms=["RS256"], issuer=TELEGRAM_ISSUER,
-                          audience=settings.TELEGRAM_CLIENT_ID,
-                          options={"require": ["sub", "iat", "exp", "aud", "iss"], "strict_aud": True})
-    except UnicodeDecodeError as error:
-        # Record the decoding stage and compression marker without logging the payload.
-        logger.warning("Telegram OAuth decode failed stage=%s offset=%d gzip=%s",
-                       stage, error.start, error.object.startswith(b"\x1f\x8b"))
-        raise
+    tokens = read_json(TELEGRAM_ISSUER + "/token", form=exchange, headers={
+        "Authorization": "Basic " + base64.b64encode(credentials).decode(),
+    })
+    token = tokens["id_token"]
+    key = telegram_keys.get_signing_key_from_jwt(token)
+    info = jwt.decode(token, key.key, algorithms=["RS256"], issuer=TELEGRAM_ISSUER,
+                      audience=settings.TELEGRAM_CLIENT_ID,
+                      options={"require": ["sub", "iat", "exp", "aud", "iss"], "strict_aud": True})
     # Requests started before the switch to Telegram's documented code flow sent a nonce.
     if "nonce" in flow and not constant_time_compare(info.get("nonce", ""), flow["nonce"]):
         raise ValueError("Invalid Telegram nonce")
