@@ -1,0 +1,6 @@
+<div class="storefront-art" aria-hidden="true">
+  <span>{{ project.title|first|upper }}</span>
+  {% with image=project.cover_url %}
+    {% if image %}<img src="{{ image }}" width="640" height="320" alt=""{% if not eager %} loading="lazy"{% endif %} decoding="async">{% endif %}
+  {% endwith %}
+</div>
