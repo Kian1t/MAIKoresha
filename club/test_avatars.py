@@ -8,7 +8,8 @@ from django.urls import reverse
 from PIL import Image
 
 from .galaxies import region
-from .models import Membership, Profile, UploadedAvatar
+from .models import CachedThumbnail, Membership, Profile, UploadedAvatar
+from .thumbnails import digest
 
 
 class AvatarTests(TestCase):
@@ -124,6 +125,41 @@ class AvatarTests(TestCase):
         self.assertEqual(self.client.get(thumbnail).status_code, 200)
         self.assertEqual(self.client.get(thumbnail).status_code, 200)
         download.assert_called_once()
+
+    @patch("club.thumbnails.build_opener")
+    def test_selected_telegram_avatar_recovers_from_old_negative_cache(self, opener):
+        account = self.link("telegram")
+        account.details = {"photo": "https://cdn4.telesco.pe/file/avatar.jpg"}
+        account.save()
+        self.choose("telegram")
+        version = self.owner.thumbnail_key
+        image = BytesIO()
+        Image.new("RGB", (192, 192), "green").save(image, "JPEG")
+        opener.return_value.open.side_effect = lambda *args, **kwargs: BytesIO(image.getvalue())
+
+        for size, url, key in [(64, self.owner.thumbnail_url, version),
+                               (512, self.owner.profile_photo_url, digest(f"avatar:512:{version}"))]:
+            with self.subTest(size=size):
+                CachedThumbnail.objects.create(key=key, image=b"", retry_at=None)
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                with Image.open(BytesIO(response.content)) as result:
+                    self.assertEqual((result.format, result.size), ("WEBP", (size, size)))
+                self.assertEqual(self.client.get(url).content, response.content)
+        requests = opener.return_value.open.call_args_list
+        self.assertEqual([call.args[0].full_url for call in requests], [account.photo] * 2)
+
+    @patch("club.thumbnails.build_opener")
+    def test_unavailable_avatar_is_not_downloaded_on_every_request(self, opener):
+        account = self.link("telegram")
+        account.details = {"photo": "https://cdn4.telesco.pe/file/missing.jpg"}
+        account.save()
+        self.choose("telegram")
+        opener.return_value.open.return_value = BytesIO(b"")
+        for _ in range(2):
+            self.assertEqual(self.client.get(self.owner.thumbnail_url).status_code, 404)
+        opener.return_value.open.assert_called_once()
+        self.assertIsNotNone(CachedThumbnail.objects.get(pk=self.owner.thumbnail_key).retry_at)
 
     @patch("club.avatars.download")
     def test_profile_photo_hides_external_source_and_rechecks_access_to_cached_image(self, download):

@@ -35,6 +35,15 @@ async function hideMissingPhoto(image) {
   else image.hidden = true;
 }
 document.addEventListener("error", event => hideMissingPhoto(event.target), true);
+function showLoadedAvatar(image) {
+  if (image.matches?.(".member-photo, .account-photo") && image.naturalWidth) {
+    image.hidden = false;
+    image.classList.add("photo-ready");
+  }
+}
+document.addEventListener("load", event => showLoadedAvatar(event.target), true);
 document.querySelectorAll("img.member-photo, .account-photo, .project-cover img").forEach(image => {
-  if (image.complete && !image.naturalWidth) hideMissingPhoto(image);
+  if (!image.complete) return;
+  if (image.naturalWidth) showLoadedAvatar(image);
+  else hideMissingPhoto(image);
 });

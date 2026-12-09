@@ -1,3 +1,4 @@
+from datetime import timedelta
 from io import BytesIO
 
 from django.contrib import messages
@@ -83,11 +84,13 @@ def thumbnail_bytes(owner, size=64):
             if not data:
                 return b""
         else:
-            data = download(owner.avatar_url, ["githubusercontent.com", "cdn-telegram.org", "telegram-cdn.org", "t.me", "telegram.org"])
+            data = download(owner.avatar_url, [
+                "githubusercontent.com", "cdn-telegram.org", "telegram-cdn.org", "t.me", "telegram.org", "telesco.pe",
+            ])
         return webp(BytesIO(data), (size, size))
 
     key = owner.thumbnail_key if size == 64 else digest(f"avatar:{size}:{owner.thumbnail_key}")
-    return cached_thumbnail(key, load, report_pending=True)
+    return cached_thumbnail(key, load, report_pending=True, retry_missing_after=timedelta(days=1))
 
 
 @member_only(image=True)
