@@ -77,9 +77,6 @@ def start_flow(request, provider, intent, member):
     }
     if provider == "telegram":
         params["scope"] = "openid profile"
-    elif provider == "hh":
-        flow["share_direct"] = request.POST.get("share_direct") == "on"
-        params.update(role="applicant", force_role="true", skip_choose_account="true")
     else:
         params["scope"] = ""
     request.session[provider + "_link"] = flow
@@ -110,7 +107,7 @@ def callback(request, provider):
         return return_to_flow(request, provider, intent, messages.INFO, f"Авторизация через {label} отменена.")
     exchange = {"code": code, "grant_type": "authorization_code", "redirect_uri": flow["callback"],
                 "client_id": getattr(settings, provider.upper() + "_CLIENT_ID"), "code_verifier": flow["verifier"]}
-    fetch = {"github": providers.github_identity, "hh": providers.hh_identity, "telegram": providers.telegram_identity}
+    fetch = {"github": providers.github_identity, "telegram": providers.telegram_identity}
     try:
         data = fetch[provider](exchange, flow)
         with transaction.atomic():
@@ -168,7 +165,6 @@ def visibility(request, member, provider):
     value = request.POST.get("visible")
     if value not in {"0", "1"}:
         return HttpResponseBadRequest("Укажите видимость ссылки.")
-    # Only the three registered provider routes reach this view.
     field = "show_" + provider
     setattr(member, field, value == "1")
     member.save(update_fields=[field])

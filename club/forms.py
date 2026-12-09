@@ -10,7 +10,7 @@ from projects.covers import repository_url
 
 
 class ProfileForm(forms.ModelForm):
-    link_fields = {"github": "github_url", "hh": "hh_url", "telegram": "telegram_username"}
+    link_fields = {"github": "github_url", "telegram": "telegram_username"}
 
     def __init__(self, *args, member=None, import_source=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -24,7 +24,9 @@ class ProfileForm(forms.ModelForm):
         self.fields.pop("is_graduate")
         if not self.instance.is_graduate:
             self.fields.pop("graduation_year")
-        accounts = self.linked_accounts = {item.provider: item for item in member.linked_accounts.all()}
+        accounts = self.linked_accounts = {
+            item.provider: item for item in member.linked_accounts.all() if item.provider in self.link_fields
+        }
         for provider, field_name in self.link_fields.items():
             if provider in accounts:
                 self.fields.pop(field_name, None)
@@ -35,22 +37,12 @@ class ProfileForm(forms.ModelForm):
         # A new profile gets the available defaults. An existing profile imports only the chosen source.
         sources = [import_source] if import_source else []
         if import_source == "all" or (not self.instance.pk and not import_source):
-            sources = ["hh", "telegram", "github"]
-        imported = {}
+            sources = ["telegram", "github"]
         for source in sources:
-            if source not in accounts:
-                continue
-            details = accounts[source].details
-            for field, key in (("name", "name"), ("desired_role", "role")):
-                if details.get(key):
-                    imported.setdefault(field, details[key])
-            if details.get("skills"):
-                names = {name.casefold() for name in details["skills"]}
-                matched = {s.pk for s in Skill.objects.all() if s.name.casefold() in names}
-                if self.instance.pk:
-                    matched.update(self.instance.skills.values_list("pk", flat=True))
-                imported.setdefault("skills", set()).update(matched)
-        self.initial.update(imported)
+            account = accounts.get(source)
+            if account and account.details.get("name"):
+                self.initial["name"] = account.details["name"]
+                break
 
     telegram_username = forms.CharField(
         label="Telegram", max_length=100, required=False,
@@ -60,7 +52,7 @@ class ProfileForm(forms.ModelForm):
     class Meta:
         model = Profile
         fields = ["name", "study_group", "is_graduate", "graduation_year", "map_photo",
-                  "desired_role", "opportunity", "skills", "github_url", "hh_url", "telegram_username"]
+                  "desired_role", "opportunity", "skills", "github_url", "telegram_username"]
         help_texts = {"study_group": "Курс определяется по коду группы.",
                       "graduation_year": "Для выпускников. Можно оставить пустым."}
         labels = {"study_group": "Группа МАИ", "map_photo": "Показывать моё фото другим на карте при приближении"}
@@ -69,7 +61,6 @@ class ProfileForm(forms.ModelForm):
             "study_group": forms.TextInput(attrs={"placeholder": "М8О-103БВ-26", "spellcheck": "false"}),
             "skills": forms.CheckboxSelectMultiple(),
             "github_url": forms.URLInput(attrs={"placeholder": "https://github.com/username"}),
-            "hh_url": forms.URLInput(attrs={"placeholder": "https://hh.ru/resume/…"}),
         }
 
     def clean_study_group(self):
@@ -88,15 +79,6 @@ class ProfileForm(forms.ModelForm):
             if url.scheme != "https" or url.netloc.lower() != "github.com" or not url.path.strip("/"):
                 raise forms.ValidationError("Укажите HTTPS-ссылку на профиль GitHub.")
         return value
-
-    def clean_hh_url(self):
-        value = self.cleaned_data["hh_url"]
-        if not value:
-            return ""
-        url = urlsplit(value)
-        if url.scheme != "https" or url.netloc.lower() != "hh.ru" or not re.fullmatch(r"/resume/[a-zA-Z0-9]{1,100}/?", url.path):
-            raise forms.ValidationError("Укажите ссылку на своё резюме вида https://hh.ru/resume/…")
-        return "https://hh.ru" + url.path.rstrip("/")
 
     def clean_telegram_username(self):
         value = self.cleaned_data["telegram_username"]

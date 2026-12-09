@@ -83,8 +83,13 @@ class AccountTests(TestCase):
         job = profile.jobs.create(organization="Лаборатория", role="Программист", start="2024-09-01")
         for route in (account, reverse("account_settings"), editor):
             page = self.client.get(route)
-            self.assertContains(page, f'href="{public_url}" target="_blank"')
-            self.assertContains(page, "Как видят одногруппники")
+            if route == editor:
+                self.assertContains(page, f'href="{public_url}" target="_blank"')
+                self.assertContains(page, "Как видят одногруппники", count=1)
+            else:
+                self.assertContains(page, "<h1>Общие настройки</h1>", html=True)
+                self.assertNotContains(page, "Как видят одногруппники")
+            self.assertNotContains(page, "<footer")
             self.assertContains(page, 'aria-controls="settings-search"')
             self.assertContains(page, 'class="account-initials" aria-hidden="true">А</span>')
         private = self.client.get(editor)
@@ -94,6 +99,8 @@ class AccountTests(TestCase):
         self.assertContains(private, f'href="{account}#sign-in-email"')
         self.assertContains(self.client.get(account), f'href="{editor}#avatar"')
         owner_view = self.client.get(public_url)
+        self.assertNotContains(owner_view, "<footer")
+        self.assertNotContains(self.client.get(reverse("projects:index")), "<footer")
         for text in (self.mai, "Привязанные аккаунты", "Добавить опыт", "Добавить проект", "Редактировать", "Настройки профиля"):
             self.assertNotContains(owner_view, text)
         classmate = get_user_model().objects.create_user("classmate")

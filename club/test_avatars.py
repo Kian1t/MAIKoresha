@@ -20,9 +20,9 @@ class AvatarTests(TestCase):
         self.public = reverse("person", args=[self.profile.pk])
         self.uploaded = reverse("uploaded_avatar", args=[self.owner.pk])
 
-    def link(self, provider, public=True):
+    def link(self, provider):
         return self.owner.linked_accounts.create(provider=provider, external_id="123",
-            url="https://example.org/profile" if public else "", details={"photo": f"https://example.org/{provider}.jpg"})
+            url="https://example.org/profile", details={"photo": f"https://example.org/{provider}.jpg"})
 
     def choose(self, source, **fields):
         response = self.client.post(reverse("set_avatar"), {"avatar_source": source, **fields})
@@ -40,16 +40,15 @@ class AvatarTests(TestCase):
             else:
                 self.assertNotContains(page, 'class="member-photo"')
 
-        hh = self.link("hh", public=False)
         assert_chosen(None)
         git = self.link("github")
         tg = self.link("telegram")
+        self.choose("hh")
+        self.assertEqual(self.owner.avatar_source, "auto")
         assert_chosen(git)
         thumb = Membership.objects.get(pk=self.owner.pk).thumbnail_url
         for route in [reverse("home"), reverse("directory")]:
             self.assertContains(self.client.get(route), thumb)
-        self.choose("hh")
-        assert_chosen(hh)
         self.choose("telegram")
         assert_chosen(tg)
         tg.details["photo"] = "https://example.org/new.jpg"

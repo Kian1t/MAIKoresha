@@ -37,12 +37,11 @@ class Membership(models.Model):
     registration_step = models.CharField(max_length=8, choices=Step.choices, default=Step.COMPLETE, editable=False)
     requested_group = models.CharField("Запрос на добавление группы", max_length=80, blank=True)
     show_github = models.BooleanField("Показывать GitHub", default=True)
-    show_hh = models.BooleanField("Показывать hh.ru", default=True)
     show_telegram = models.BooleanField("Показывать Telegram", default=False)
     avatar_revision = models.PositiveBigIntegerField(default=0, editable=False)
     avatar_source = models.CharField("Источник фото", max_length=10, default="auto", choices=[
         ("auto", "Автоматически"), ("upload", "Своё фото"), ("initials", "Инициалы"),
-        ("github", "GitHub"), ("telegram", "Telegram"), ("hh", "hh.ru"),
+        ("github", "GitHub"), ("telegram", "Telegram"),
     ])
 
     @cached_property
@@ -52,11 +51,8 @@ class Membership(models.Model):
         if self.avatar_source == "initials":
             return ""
         for account in sorted(self.linked_accounts.all(), key=lambda item: item.pk):
-            eligible = self.avatar_source == account.provider or (
-                self.avatar_source == "auto" and (account.provider != "hh" or account.url)
-            )
-            if eligible and account.photo:
-                return account.photo
+            if self.avatar_source in ("auto", account.provider) and (photo := account.photo):
+                return photo
         return ""
 
     def recovery_email(self):
@@ -167,7 +163,6 @@ class MailDelivery(models.Model):
 class LinkedAccount(models.Model):
     class Provider(models.TextChoices):
         GITHUB = "github", "GitHub"
-        HH = "hh", "hh.ru"
         TELEGRAM = "telegram", "Telegram"
 
     member = models.ForeignKey(Membership, on_delete=models.CASCADE, related_name="linked_accounts")
@@ -180,6 +175,8 @@ class LinkedAccount(models.Model):
     @property
     def photo(self):
         from .providers import photo_url
+        if self.provider not in self.Provider:
+            return ""
         value = self.photo_value if hasattr(self, "photo_value") else self.details.get("photo")
         return photo_url(value)
 
@@ -220,7 +217,6 @@ class Profile(models.Model):
     opportunity = models.CharField("Что ищу сейчас", max_length=12, choices=OPPORTUNITIES, blank=True)
     skills = models.ManyToManyField(Skill, verbose_name="Навыки", blank=True)
     github_url = models.URLField("GitHub", blank=True)
-    hh_url = models.URLField("Ссылка на резюме hh.ru", blank=True)
     telegram_username = models.CharField("Telegram", max_length=32, blank=True)
 
     class Meta:
@@ -258,7 +254,6 @@ class Profile(models.Model):
     @property
     def social_links(self):
         urls = {"github": self.linked_urls.get("github", self.github_url) if self.member.show_github else "",
-                "hh": self.linked_urls.get("hh", self.hh_url) if self.member.show_hh else "",
                 "telegram": self.telegram_url}
         return [{"key": key, "label": label, "url": urls[key]}
                 for key, label in LinkedAccount.Provider.choices if urls.get(key)]

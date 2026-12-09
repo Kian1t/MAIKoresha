@@ -1,24 +1,25 @@
 import hashlib
 import json
+import tempfile
 from contextlib import contextmanager
 from itertools import batched
 from pathlib import Path
 
 from django.apps import apps
 from django.conf import settings
-from django.contrib.auth.management import create_permissions
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, connection, connections, models, transaction
+from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 
 
 ARCHIVE = "projects_application_archive"
 LEDGER = "club_sqlite_import"
-THUMBNAIL_LEASE = ("club", "0021_thumbnail_lease")
-REGISTRATION = ("club", "0022_registration")
-PENDING_PASSWORD = ("club", "0023_emailcode_pending_password")
-OPTIONAL_PROFILE_SKILLS = ("club", "0024_optional_profile_skills")  # Form validation only; same database columns.
+SNAPSHOT_UPGRADES = {
+    ("club", "0020_postgresql"), ("club", "0021_thumbnail_lease"), ("club", "0022_registration"),
+    ("club", "0023_emailcode_pending_password"), ("club", "0024_optional_profile_skills"), ("club", "0025_remove_hh"),
+}
 BASELINE = {
     "club_groupdirectoryentry": ("course", "code", "source"),
     "club_skill": ("slug", "name", "category"),
@@ -39,8 +40,8 @@ def sqlite_connection(alias, name):
         del connections.databases[alias]
 
 
-def catalog():
-    return {m._meta.db_table: m for m in apps.get_models(include_auto_created=True)
+def catalog(registry=apps):
+    return {m._meta.db_table: m for m in registry.get_models(include_auto_created=True)
             if m._meta.managed and not m._meta.proxy}
 
 
@@ -62,20 +63,7 @@ def check_empty(tables):
 
 def check_source(source, tables):
     names = set(source.introspection.table_names())
-    source_history = set(MigrationRecorder(source).applied_migrations())
-    target_history = set(MigrationRecorder(connection).applied_migrations())
-    if source_history - target_history or target_history - source_history - {
-        ("club", "0020_postgresql"), THUMBNAIL_LEASE, REGISTRATION, PENDING_PASSWORD, OPTIONAL_PROFILE_SKILLS,
-    }:
-        raise CommandError("Source and destination migration histories do not match this release.")
-    missing_columns = {"club_cachedthumbnail": ("loading",)} if THUMBNAIL_LEASE not in source_history else {}
-    new_tables = set()
-    if PENDING_PASSWORD not in source_history:
-        missing_columns["club_emailcode"] = ("pending_password",)
-    if REGISTRATION not in source_history:
-        missing_columns["club_membership"] = ("registration_step", "requested_group")
-        new_tables = {"club_passwordloginattempt", "club_groupdirectoryentry"}
-    if names - {ARCHIVE, "django_migrations"} != set(tables) - new_tables:
+    if names - {ARCHIVE, "django_migrations"} != set(tables):
         raise CommandError("Snapshot tables differ from this release.")
     with source.cursor() as cur:
         cur.execute("PRAGMA integrity_check")
@@ -85,23 +73,39 @@ def check_source(source, tables):
         if cur.fetchone():
             raise CommandError("Source contains a broken foreign key.")
         for table, model in tables.items():
-            if table in new_tables:
-                continue
             cur.execute(f'PRAGMA table_info("{table}")')
-            expected = {f.column for f in model._meta.local_concrete_fields}.difference(missing_columns.get(table, ()))
+            expected = {f.column for f in model._meta.local_concrete_fields}
             if {r[1] for r in cur.fetchall()} != expected:
                 raise CommandError(f"Snapshot columns differ for {table}.")
-    return ARCHIVE in names, missing_columns, new_tables
+    return ARCHIVE in names
 
 
-def transfer_table(model, src, dst, missing=()):
-    fields = [f.attname for f in model._meta.local_concrete_fields if f.column not in missing]
-    source = model._base_manager.using(src).order_by("pk").defer(*missing)
+@contextmanager
+def current_snapshot(source):
+    source_history = set(MigrationRecorder(source).applied_migrations())
+    target_history = set(MigrationRecorder(connection).applied_migrations())
+    if source_history - target_history or target_history - source_history - SNAPSHOT_UPGRADES:
+        raise CommandError("Source and destination migration histories do not match this release.")
+    if source_history == target_history:
+        yield source
+        return
+
+    # Apply the same migrations as an in-place upgrade, keeping the checksummed backup intact.
+    historical = MigrationLoader(source).project_state(nodes=list(source_history)).apps
+    check_source(source, catalog(historical))
+    with tempfile.TemporaryDirectory() as folder, sqlite_connection("upgrade", Path(folder) / "copy.sqlite3") as copy:
+        copy.ensure_connection()
+        source.connection.backup(copy.connection)
+        call_command("migrate", database=copy.alias, verbosity=0, interactive=False, skip_checks=True)
+        yield copy
+
+
+def transfer_table(model, src, dst):
+    fields = [f.attname for f in model._meta.local_concrete_fields]
+    source = model._base_manager.using(src).order_by("pk")
     target = model._base_manager.using(dst).order_by()
     count = 0
     for row in source.iterator(chunk_size=256):
-        for field in missing:
-            setattr(row, field, model._meta.get_field(field).get_default())
         # raw preserves auto_now/auto_now_add and explicit through-model IDs.
         row.save_base(using=dst, raw=True, force_insert=True)
         count += 1
@@ -180,10 +184,13 @@ class Command(BaseCommand):
             meta = json.loads(path.with_suffix(path.suffix + ".json").read_text(encoding="utf-8"))
             if meta != {"instance": instance, "engine": "sqlite", "sha256": digest}:
                 raise CommandError("Snapshot checksum or instance is incorrect.")
-            with sqlite_connection("snapshot", path.resolve().as_uri() + "?mode=ro") as source:
-                with transaction.atomic(using="snapshot"), transaction.atomic(), connection.cursor() as cur:
+            with (
+                sqlite_connection("snapshot", path.resolve().as_uri() + "?mode=ro") as source,
+                current_snapshot(source) as snapshot,
+            ):
+                with transaction.atomic(using=snapshot.alias), transaction.atomic(), connection.cursor() as cur:
                     tables = catalog()
-                    has_archive, missing, new_tables = check_source(source, tables)
+                    has_archive = check_source(snapshot, tables)
                     names = ", ".join(connection.ops.quote_name(t) for t in sorted({*tables, ARCHIVE, LEDGER}))
                     cur.execute(f"LOCK TABLE {names} IN ACCESS EXCLUSIVE MODE")
                     for table in (ARCHIVE, LEDGER):
@@ -192,17 +199,13 @@ class Command(BaseCommand):
                             raise CommandError("Destination already populated.")
                     check_empty(tables)
                     cur.execute("SET CONSTRAINTS ALL DEFERRED")
-                    for table in BASELINE.keys() - new_tables:
+                    for table in BASELINE:
                         cur.execute(f'DELETE FROM "{table}"')
-                    counts = {table: transfer_table(model, "snapshot", "default", missing.get(table, ()))
-                              for table, model in tables.items() if table not in new_tables}
+                    counts = {table: transfer_table(model, snapshot.alias, "default") for table, model in tables.items()}
                     if has_archive:
-                        counts[ARCHIVE] = transfer_archive(source, connection)
+                        counts[ARCHIVE] = transfer_archive(snapshot, connection)
                     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
-                    reset_sequences(cur, source, {t: m for t, m in tables.items() if t not in new_tables})
-                    if new_tables:
-                        # The older snapshot predates the new admin content types and permissions.
-                        create_permissions(apps.get_app_config("club"), verbosity=0)
+                    reset_sequences(cur, source, tables)
                     cur.execute(f"INSERT INTO {LEDGER} (instance, digest) VALUES (%s,%s)", [instance, digest])
         except (OSError, ValueError, DatabaseError) as error:
             raise CommandError(f"Import failed ({type(error).__name__}); no data committed.") from None

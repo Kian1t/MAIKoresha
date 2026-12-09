@@ -14,76 +14,27 @@ from . import providers
 from .models import Membership, Profile, Skill
 
 
-@override_settings(HH_CLIENT_ID="hh-app", HH_CLIENT_SECRET="hh-secret", HH_CONTACT_EMAIL="club@example.org",
-                   TELEGRAM_CLIENT_ID="1234", TELEGRAM_CLIENT_SECRET="tg-secret")
+@override_settings(TELEGRAM_CLIENT_ID="1234", TELEGRAM_CLIENT_SECRET="tg-secret")
 class ConnectionTests(TestCase):
     def setUp(self):
         self.member = Membership.objects.create(user=get_user_model().objects.create_user("member"), is_active=True)
         self.client.force_login(self.member.user)
 
-    def start(self, provider, *, action="connect", **options):
-        result = self.client.post(reverse(provider + "_" + action), options)
+    def start(self, provider, *, action="connect"):
+        result = self.client.post(reverse(provider + "_" + action))
         self.assertEqual(result.status_code, 302)
         return {key: values[0] for key, values in parse_qs(urlsplit(result.url).query).items()}
-
-    def finish(self, provider, state):
-        response = self.client.get(reverse(provider + "_callback"), {"code": "authorized", "state": state})
-        self.assertRedirects(response, reverse("edit_profile") + "?section=settings#service-" + provider)
 
     def profile(self):
         return Profile.objects.create(member=self.member, name="Имя в клубе", study_group="М8О-103БВ-26")
 
-    @patch("club.providers.read_json")
-    def test_hh_import_and_public_resume(self, http):
-        profile = self.profile()
-        skill = Skill.objects.first()
-        http.side_effect = [
-            {"access_token": "private-token"}, {"id": "55", "is_applicant": True, "first_name": "Анна", "last_name": "Ли"},
-            {"items": [
-                {"id": "a1", "access": {"type": {"id": "clients"}}, "status": {"id": "published"}, "updated_at": "2026"},
-                {"id": "b2", "access": {"type": {"id": "everyone"}}, "status": {"id": "published"}, "updated_at": "2025"},
-            ]},
-            {"title": "Дизайнер", "skill_set": [skill.name], "total_experience": {"months": 32},
-             "area": {"name": "Москва"}, "contact": [{"value": "private@example.org"}]},
-        ]
-        params = self.start("hh")
-        self.assertEqual(params["role"], "applicant")
-        self.finish("hh", params["state"])
-        self.assertEqual(http.call_args_list[-1].args[0], "https://api.hh.ru/resumes/b2")
-        self.assertEqual(http.call_args_list[1].kwargs["headers"]["Authorization"], "Bearer private-token")
-        linked = self.member.linked_accounts.get()
-        self.assertEqual(linked.details["name"], "Анна Ли")
-        self.assertNotIn("contact", linked.details)
-        form = self.client.get(reverse("edit_profile"), {"source": "hh"}).context["form"]
-        self.assertEqual(form["name"].value(), "Анна Ли")
-        self.assertEqual(form["desired_role"].value(), "Дизайнер")
-        self.assertIn(skill.pk, form["skills"].value())
-        profile.refresh_from_db()
-        self.assertEqual(profile.name, "Имя в клубе")
-        editor = self.client.get(reverse("edit_profile"))
-        self.assertContains(editor, "32 мес.")
-        page = self.client.get(reverse("person", args=[profile.pk]))
-        self.assertContains(page, 'href="https://hh.ru/resume/b2"')
-        self.assertNotContains(page, "private@example.org")
-        self.assertNotContains(page, "Анна Ли")
-
-    @patch("club.providers.read_json")
-    def test_resume_visibility_and_reauthorization(self, http):
-        self.profile()
-        for visibility, consent, visible in [
-            ("clients", True, False), ("direct", False, False), ("direct", True, True), ("no_one", True, False),
-        ]:
-            with self.subTest(visibility=visibility, consent=consent):
-                http.side_effect = [{"access_token": "test"}, {"id": "33", "is_applicant": True},
-                                    {"items": [{"id": "bc", "access": {"type": {"id": visibility}},
-                                                "status": {"id": "published"}}]}, {"title": "Аналитик"}]
-                self.finish("hh", self.start("hh", share_direct="on" if consent else "")["state"])
-                linked = self.member.linked_accounts.get()
-                self.assertEqual(bool(linked.url), visible)
-                self.assertEqual(linked.details["role"], "Аналитик")
-        http.side_effect = [{"access_token": "ok"}, {"id": "33", "is_applicant": True}, {"items": []}]
-        self.finish("hh", self.start("hh")["state"])
-        self.assertEqual(self.member.linked_accounts.get().url, "")
+    def test_retired_provider_routes_return_404(self):
+        for action in ("connect", "callback", "disconnect", "visibility"):
+            with self.subTest(action=action):
+                request = self.client.get if action == "callback" else self.client.post
+                self.assertEqual(request(f"/account/hh/{action}/").status_code, 404)
+        for intent in ("login", "register"):
+            self.assertEqual(self.client.post(f"/{intent}/hh/").status_code, 404)
 
     def telegram(self, claims=None, *, params=None, sign_with_other_key=False):
         if params is None:
@@ -193,19 +144,19 @@ class ConnectionTests(TestCase):
         self.assertNotIn("private", logs.output[0])
 
     def test_imported_profile_combines_sources_and_updates_after_disconnect(self):
-        self.member.linked_accounts.create(provider="hh", external_id="11", details={
-            "name": "Анна Ли", "skills": ["Python"], "months": 0, "education": ["МАИ"],
+        self.member.linked_accounts.create(provider="telegram", external_id="11", details={
+            "name": "Анна Ли", "first_name": "Анна",
         })
         self.member.linked_accounts.create(provider="github", external_id="12", details={"name": "Анна Ли", "repos": 3})
         result = self.client.get(reverse("edit_profile"))
         fields = {field["key"]: field for field in result.context["imported_fields"]}
         self.assertEqual(len(fields["name"]["values"]), 1)
-        self.assertCountEqual(fields["name"]["values"][0]["sources"], ["GitHub", "hh.ru"])
-        self.assertContains(result, "0 мес.")
-        self.assertContains(result, "МАИ")
-        self.client.post(reverse("hh_disconnect"))
+        self.assertCountEqual(fields["name"]["values"][0]["sources"], ["GitHub", "Telegram"])
+        self.assertEqual(fields["repos"]["values"][0]["label"], "3")
+        self.assertIn("first_name", fields)
+        self.client.post(reverse("telegram_disconnect"))
         result = self.client.get(reverse("edit_profile"))
-        self.assertNotIn("skills", [field["key"] for field in result.context["imported_fields"]])
+        self.assertNotIn("first_name", [field["key"] for field in result.context["imported_fields"]])
         self.assertContains(result, "Анна Ли")
         self.assertNotContains(result, "Рост и вес")
         self.assertEqual(self.client.get("/account/measurements/").status_code, 404)
@@ -214,13 +165,12 @@ class ConnectionTests(TestCase):
         form = {"name": "Тест", "study_group": "М8О-103БВ-26", "skills": [Skill.objects.first().pk],
                 "github_url": "https://github.com/example", "telegram_username": "example"}
         url = reverse("edit_profile")
-        response = self.client.post(url, {**form, "hh_url": "https://example.com/resume/abc"})
-        self.assertTrue(response.context["form"].has_error("hh_url"))
         self.client.post(reverse("telegram_visibility"), {"visible": "1"})
-        self.client.post(url, {**form, "hh_url": "https://hh.ru/resume/abc?from=share"})
+        self.client.post(url, {**form, "hh_url": "https://hh.ru/resume/old-form"})
         profile = Profile.objects.get(member=self.member)
         page = self.client.get(reverse("person", args=[profile.pk]))
-        for provider_url in ["https://hh.ru/resume/abc", "https://github.com/example", "https://t.me/example"]:
+        self.assertNotContains(page, "hh.ru")
+        for provider_url in ["https://github.com/example", "https://t.me/example"]:
             self.assertContains(page, f'href="{provider_url}"')
         self.assertFalse(self.member.linked_accounts.exists())
 
@@ -233,7 +183,7 @@ class ConnectionTests(TestCase):
 
     def test_settings_are_private_and_public_preview_matches_visitor(self):
         profile = self.profile()
-        links = {"github": "https://github.com/student", "hh": "https://hh.ru/resume/abc", "telegram": "https://t.me/student"}
+        links = {"github": "https://github.com/student", "telegram": "https://t.me/student"}
         for provider, url in links.items():
             self.member.linked_accounts.create(provider=provider, external_id="11", url=url, details={"bio": "Личные сведения"})
         self.member.emails.create(address="private@example.org", kind="personal")
@@ -269,7 +219,9 @@ class ConnectionTests(TestCase):
     def test_editor_only_shows_own_services_and_links_controls_to_the_right_form(self):
         editor_url = reverse("edit_profile") + "?section=settings"
         editor = self.client.get(editor_url)
-        for key, field in (("github", "github_url"), ("hh", "hh_url"), ("telegram", "telegram_username")):
+        self.assertNotIn("hh_url", editor.context["form"].fields)
+        self.assertNotContains(editor, "hh.ru")
+        for key, field in (("github", "github_url"), ("telegram", "telegram_username")):
             self.assertContains(editor, f'id="service-{key}"')
             self.assertEqual(editor.context["form"][field].field.widget.attrs["form"], "editor-form")
             response = self.client.post(reverse(key + "_visibility"), {"visible": "1"})
@@ -288,18 +240,15 @@ class ConnectionTests(TestCase):
 
     def test_manual_links_respect_pre_profile_preferences_and_refresh(self):
         self.assertContains(self.client.get(reverse("account")), "Заполнить профиль")
-        for provider in ("github", "hh"):
-            url = reverse(provider + "_visibility")
-            self.assertEqual(self.client.get(url).status_code, 405)
-            self.assertEqual(self.client.post(url, {"visible": "bad"}).status_code, 400)
-            self.client.post(url, {"visible": "0"})
+        url = reverse("github_visibility")
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url, {"visible": "bad"}).status_code, 400)
+        self.client.post(url, {"visible": "0"})
         profile = self.profile()
         profile.github_url = "https://github.com/manual"
-        profile.hh_url = "https://hh.ru/resume/abb"
         profile.save()
         preview = reverse("person", args=[profile.pk])
         self.assertNotContains(self.client.get(preview), profile.github_url)
-        self.assertNotContains(self.client.get(preview), profile.hh_url)
         self.member.linked_accounts.create(provider="github", external_id="88", url="https://github.com/verified")
         self.assertNotContains(self.client.get(preview), "https://github.com/verified")
         self.client.post(reverse("github_disconnect"))

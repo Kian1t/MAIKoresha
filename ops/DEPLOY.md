@@ -59,6 +59,27 @@ docker compose up -d --no-deps mail
 
 ## Резервное копирование и восстановление
 
+### Перед миграцией `club.0025_remove_hh`
+
+Для основной базы и демо отдельно выполните запрос на предыдущей версии приложения. Он показывает количество затронутых записей без вывода имён, ссылок или содержимого резюме. Перед пересозданием контейнеров удалите устаревшие переменные `HH_*` из файлов окружения обоих экземпляров.
+
+```sh
+docker compose exec -T web psql -X -v ON_ERROR_STOP=1 <<'SQL'
+SELECT (SELECT count(*) FROM club_linkedaccount WHERE provider = 'hh') AS linked_accounts,
+       (SELECT count(*) FROM club_profile WHERE hh_url <> '') AS manual_resume_links,
+       (SELECT count(*) FROM club_membership WHERE avatar_source = 'hh') AS pinned_avatars,
+       (SELECT count(*) FROM club_membership) AS visibility_flags,
+       (SELECT count(*) FROM club_membership WHERE NOT show_hh) AS hidden_flags;
+SQL
+docker compose run --rm -T --no-deps release python manage.py backup_db --directory /backups
+```
+
+Миграция удаляет записи привязки hh.ru вместе с внешним ID, ссылкой и импортированным содержимым резюме, а также поля `club_profile.hh_url` и `club_membership.show_hh`. Из кеша удаляются миниатюры 64 и 512 пикселей для сохранённого адреса фото и текущей версии аватара. Закреплённый источник hh.ru переключается на «Автоматически». В этом режиме показывается первое доступное фото GitHub или Telegram в порядке привязки, а при отсутствии фото — инициалы.
+
+Имя, желаемая роль, навыки и записи опыта в профиле, загруженные пользователем фото, проекты и остальные привязки сохраняются. Вернуть удалённые значения можно из дампа, сделанного перед миграцией. При первом переносе старого SQLite-снимка те же миграции применяются к временной копии. Исходный снимок сохраняется для восстановления.
+
+### Восстановление PostgreSQL
+
 ```sh
 docker compose run --rm -T --no-deps release python manage.py backup_db --directory /backups
 # На свежей базе восстановления: заранее укажите роль владельца нужной среды.

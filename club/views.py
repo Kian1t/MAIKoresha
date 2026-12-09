@@ -105,7 +105,7 @@ def home(request, member):
     if request.session.pop("welcome_member", None) == member.pk:
         linked = set(member.linked_accounts.values_list("provider", flat=True))
         context["welcome"] = True
-        context["welcome_services"] = [LinkedAccount.Provider(key).label for key in ("hh", "telegram", "github") if key not in linked]
+        context["welcome_services"] = [label for key, label in LinkedAccount.Provider.choices if key not in linked]
     sky = galaxies.first_sky(member)
     context.update(sky=sky, sky_script=json_script(sky, "galaxy-map", encoder=galaxies.MapJSONEncoder),
                    has_profile=any(p["self"] for p in sky["people"]), defer_catalog=True)
@@ -233,7 +233,7 @@ def edit_profile(request, member):
                        member=member, import_source=request.GET.get("source"))
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
-            fields = ("name", "study_group", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "hh_url", "telegram_username")
+            fields = ("name", "study_group", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "telegram_username")
             saved, _ = Profile.objects.update_or_create(
                 member=member, defaults={field: form.cleaned_data[field] for field in fields if field in form.cleaned_data},
             )

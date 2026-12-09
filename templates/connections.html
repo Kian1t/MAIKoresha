@@ -14,17 +14,13 @@
   {% if service.messages %}<div class="notices" role="status">{% for message in service.messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
   <details class="imported-data"><summary>Что импортируется из {{ service.label }}</summary>
     {% if service.key == 'github' %}<p>Идентификатор, логин и ссылка на GitHub, имя, фото, описание, местоположение, организация и количество публичных репозиториев.</p>
-    {% elif service.key == 'hh' %}<p>Идентификатор соискателя, имя и фамилия. Из одного резюме — специальность, город, фото, раздел «О себе», навыки, стаж, места работы с должностями и датами, учебные заведения.</p>
-    <p>Используем последнее обновлённое резюме, доступное для показа. Фото из закрытого резюме появится у одногруппников только при выборе hh.ru в разделе «Фото профиля». Для ссылки на резюме с доступом по прямой ссылке нужно отдельное разрешение.</p>
     {% else %}<p>Идентификатор аккаунта, имя, фамилия, фото и публичный @username, если он задан. По нему клуб формирует ссылку на чат. Скрытие ссылки также убирает переход в Telegram из ваших проектов.</p>{% endif %}
   </details>
   {% if linked %}
-    {% if linked.url %}<a class="text-link" href="{{ linked.url }}" target="_blank" rel="noopener noreferrer">{% if service.key == 'hh' %}Открыть резюме{% else %}Открыть в {{ service.label }}{% endif %} ↗</a>
-    {% elif service.key == 'hh' %}<p class="muted">Для значка hh.ru нужно опубликованное резюме с доступом для всех или по прямой ссылке. После смены видимости обновите данные.</p>
+    {% if linked.url %}<a class="text-link" href="{{ linked.url }}" target="_blank" rel="noopener noreferrer">Открыть в {{ service.label }} ↗</a>
     {% elif service.key == 'telegram' %}<p class="muted">Для ссылки добавьте публичное имя пользователя в Telegram и обновите данные.</p>{% endif %}
   {% endif %}
   <div class="provider-controls"><form method="post" action="{% url service.connect %}">{% csrf_token %}
-    {% if service.key == 'hh' and service.ready %}<label class="provider-visibility"><input type="checkbox" name="share_direct"{% if linked.details.shared_direct %} checked{% endif %}> Показывать также резюме с доступом по прямой ссылке</label>{% endif %}
     <button class="button outline" type="submit" {% if not service.ready %}disabled{% endif %}>{% if linked %}Обновить данные{% else %}Привязать {{ service.label }}{% endif %}</button></form>
     {% if linked %}<form method="post" action="{% url service.disconnect %}">{% csrf_token %}<button class="button outline" type="submit">Отвязать {{ service.label }}</button></form>{% endif %}
   </div>
@@ -34,9 +30,8 @@
 </article>{% endwith %}{% endfor %}
 <p class="muted" id="visibility-feedback" role="status"></p></section>
 {% if imported_fields %}<section class="imported-profile"><h2>Сведения из сервисов</h2>
-<p class="muted">Имя, роль и навыки можно подставить в редактор и проверить перед сохранением. Какое фото увидят одногруппники, вы выбираете в разделе «Фото профиля».</p>
+<p class="muted">Какое фото увидят одногруппники, вы выбираете в разделе «Фото профиля».</p>
 <dl class="email-list">{% for field in imported_fields %}<dt>{{ field.label }}</dt><dd>{% for entry in field.values %}<div>
 {% if field.key == 'photo' %}<a class="text-link" href="{{ entry.label }}" target="_blank" rel="noopener noreferrer">Открыть фото ↗</a>{% else %}{{ entry.label }}{% endif %}
-<small class="muted"> · {{ entry.sources|join:", " }}</small></div>{% endfor %}</dd>{% endfor %}</dl>
-<a class="text-link" href="{% url 'edit_profile' %}?section=settings&amp;source=all">Подставить в редактор профиля</a>
+<small class="muted"> · {{ entry.sources|join:", " }}</small></div>{% endfor %}{% if field.key == 'name' %}<a class="text-link" href="{% url 'edit_profile' %}?section=settings&amp;source=all#id_name">Подставить имя в профиль</a>{% endif %}</dd>{% endfor %}</dl>
 </section>{% endif %}

@@ -4,7 +4,11 @@
 {% block title %}{{ title }} · {{ active_product.name }}{% endblock %}
 {% block content %}
 {% if active_product.namespace == 'projects' %}<a class="crumb" href="{% url 'projects:index' %}">Все проекты</a>{% elif not account_tab %}<a class="crumb" href="{% url 'directory' %}">Каталог участников</a>{% endif %}
-<div class="editor"><header><h1>{{ title }}</h1><p class="muted">{{ intro }}</p></header>
+<div class="editor"><header>
+{% if connections and profile.pk %}<div class="profile-heading"><h1>{{ title }}</h1>
+  <a class="button outline profile-preview" href="{% url 'person' profile.pk %}" target="_blank" rel="noopener" title="Открыть опубликованный профиль в новой вкладке">Как видят одногруппники <span aria-hidden="true">↗</span></a>
+</div>{% else %}<h1>{{ title }}</h1>{% endif %}
+<p class="muted">{{ intro }}</p></header>
 <div class="edit-form">{% if connections %}{% include "avatar_settings.html" %}{% endif %}<form id="editor-form" method="post"{% if connections %} data-draft-key="profile-draft:{{ avatar_member.pk }}"{% endif %}{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in editor_fields|default:form %}

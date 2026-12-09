@@ -29,7 +29,6 @@ services:
       DJANGO_SECRET_KEY: ""
       SMTP_PASSWORD: ""
       GITHUB_CLIENT_SECRET: ""
-      HH_CLIENT_SECRET: ""
       TELEGRAM_CLIENT_SECRET: ""
       CLUB_DEMO: "0"
       POSTGRES_USER: postgres

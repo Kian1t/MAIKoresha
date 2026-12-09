@@ -15,14 +15,15 @@
 .account-tabs a { min-height: 42px; display: flex; align-items: center; padding: .5rem .85rem; color: var(--muted); border-radius: 12px; }
 .account-tabs a:hover { color: var(--ink); background: #ffffff0e; text-decoration: none; }
 .account-tabs a[aria-current] { color: var(--ink); background: #ffffff18; box-shadow: var(--rim); }
-.account-sidebar .profile-preview { margin-top: 1.15rem; gap: .5rem; font-size: .875rem; }
+.profile-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; }
+.editor .profile-heading h1 { font-size: clamp(2.5rem, 4vw, 3.35rem); }
+.profile-heading .profile-preview { gap: .4rem; font-size: .875rem; }
 .profile-record { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; padding: .8rem 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 760px) {
   .account-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .account-sidebar { border-bottom: 1px solid var(--line); padding-bottom: 1.15rem; }
   .account-tabs { display: flex; flex-wrap: wrap; }
   .account-identity { margin: 0 0 .65rem; }
-  .account-sidebar .profile-preview { margin-top: .65rem; }
 }
 .visibility-form { margin-left: auto; }
 .visibility-form button { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; border: 0; background: transparent; padding: .3rem; color: var(--ink); font: inherit; font-size: .86rem; }
@@ -45,8 +46,6 @@
 .provider-mark svg { width: 22px; height: 22px; }
 .mark-telegram { background: linear-gradient(150deg, #42bcf5, #087fb7); }
 .mark-github { background: linear-gradient(150deg, #444850, #191b20); }
-.mark-hh { background: linear-gradient(150deg, #fc5252, #bb1424); }
-.hh-mark { font: bold 21px/1 Arial, sans-serif; letter-spacing: -1.6px; }
 a.provider-mark:hover { filter: brightness(1.15); text-decoration: none; }
 .profile-name, .profile-links { display: flex; flex-wrap: wrap; align-items: center; }
 .profile-name { gap: .4rem 1rem; }
@@ -57,8 +56,7 @@ a.provider-mark:hover { filter: brightness(1.15); text-decoration: none; }
 .manual-connection summary { width: fit-content; cursor: pointer; }
 .manual-connection .field { margin-block: .6rem 0; }
 .provider-controls { align-items: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; }
-.provider-visibility, .imported-data, .provider-row > .text-link { display: block; margin-top: .7rem; }
-.provider-visibility { margin: 0 0 .6rem; }
+.imported-data, .provider-row > .text-link { display: block; margin-top: .7rem; }
 .imported-data summary { cursor: pointer; }
 .email-list { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: .5rem 1rem; }
 .email-list dd { margin: 0; overflow-wrap: anywhere; }
@@ -146,8 +144,6 @@ h3 { font-size: 1.7rem; letter-spacing: -.025em; }
 .card-project { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .card-project .kicker, .credit .kicker { margin-bottom: .25rem; }
 .muted { color: var(--muted); }
-.footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); margin-top: 3.6rem; padding: 1.2rem 0 1.5rem; font-size: .87rem; color: var(--muted); }
-.footer span:first-child { font: 1.06rem var(--sans); color: var(--accent); }
 .entry-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; padding: clamp(1.45rem, 3.5vw, 3rem); margin-top: 1.25rem; }
 .entry-panel h2 { margin: .35rem 0 .65rem; }
 .account-list { display: grid; align-content: center; gap: .55rem; }
@@ -199,7 +195,6 @@ input[type="checkbox"] { width: 1.05rem; height: 1.05rem; accent-color: var(--ac
   .front { min-height: 16rem; }
   .hero:not(.front) h1 { font-size: 2.6rem; }
   .entry-panel { gap: 1.1rem; }
-  .footer { margin-top: 2.5rem; }
 }
 @media (max-width: 460px) {
   .mast-note { font-size: .78rem; max-width: 8rem; text-align: right; }

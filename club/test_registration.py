@@ -191,7 +191,6 @@ class RegistrationTests(TestCase):
     def test_welcome_reads_current_links_once_on_map(self):
         member = self.verify_personal()
         self.client.post(reverse("registration_profile"), self.student)
-        member.linked_accounts.create(provider="hh", external_id="hh")
         member.linked_accounts.create(provider="telegram", external_id="tg")
         self.client.get(reverse("directory"))
         welcome = self.client.get(reverse("home"))

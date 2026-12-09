@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b0c10">
   <title>{% block title %}Мои кореша{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'club.css' %}?v=plain-text-actions">
+  <link rel="stylesheet" href="{% static 'club.css' %}?v=profile-heading">
   <script src="{% static 'avatar-fallback.js' %}?v=pending-images" defer></script>
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'glass.css' %}?v=wordmarks">
@@ -63,6 +63,5 @@
     {% block content %}{% endblock %}
     {% if account_tab %}</div></div>{% endif %}
   </main>
-  {% block footer %}<footer class="shell footer"><span>{{ active_product.name }}</span><span>Клуб студентов и выпускников МАИ</span></footer>{% endblock %}
 </body>
 </html>

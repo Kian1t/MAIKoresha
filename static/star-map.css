@@ -3,7 +3,6 @@
 .cosmos .mast-inner > * { pointer-events:auto; }
 .cosmos .mast :is(nav.liquid,.search-trigger.liquid) { background-color:rgb(24 31 42 / 22%); }
 .cosmos main { width:100%; max-width:none; min-height:0; display:flex; flex-direction:column; }
-.cosmos .footer { display:none; }
 .cosmos .notices { position:absolute; top:var(--map-header-height); left:4.5%; z-index:9; color:var(--ink); margin:0; }
 .observatory { position:relative; overflow:hidden; isolation:isolate; min-height:550px; flex:1; display:flex; flex-direction:column; background:#0b0c10; }
 .cosmos .observatory,.cosmos .people-layout:has(> .map-search:not([hidden])) .observatory { min-height:0; }

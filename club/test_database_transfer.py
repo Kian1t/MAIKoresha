@@ -76,6 +76,8 @@ class ImportTests(unittest.TestCase):
                 retired.delete(using="fixture")
                 if legacy:
                     call_command("migrate", "club", "0020", database="fixture", verbosity=0, interactive=False, skip_checks=True)
+                    member.linked_accounts.using("fixture").create(member_id=member.pk, provider="hh", external_id="legacy")
+                    Membership.objects.using("fixture").filter(pk=member.pk).update(avatar_source="hh")
             with path.open("rb") as handle:
                 digest = hashlib.file_digest(handle, "sha256").hexdigest()
             path.with_suffix(".sqlite3.json").write_text(json.dumps({
@@ -97,8 +99,8 @@ class ImportTests(unittest.TestCase):
             initial_skills = list(Skill.objects.values_list())
             transfer = import_sqlite.transfer_table
 
-            def fault(model, src, dst, missing=()):
-                count = transfer(model, src, dst, missing)
+            def fault(model, src, dst):
+                count = transfer(model, src, dst)
                 if model is Project:
                     raise CommandError("Simulated interruption")
                 return count
@@ -108,6 +110,12 @@ class ImportTests(unittest.TestCase):
             self.assertFalse(user_model.objects.exists())
             self.assertEqual(list(Skill.objects.values_list()), initial_skills)
             load()
+            if legacy:
+                member.refresh_from_db(using="default")
+                self.assertEqual(member.avatar_source, "auto")
+                self.assertFalse(member.linked_accounts.filter(provider="hh").exists())
+                with path.open("rb") as handle:
+                    self.assertEqual(hashlib.file_digest(handle, "sha256").hexdigest(), digest)
             self.assertEqual(bytes(UploadedAvatar.objects.get(pk=member.pk).image), photo)
             self.assertEqual(bytes(ProjectCover.objects.get(pk=project.pk).image), photo)
             cached = CachedThumbnail.objects.get(pk="old-cache")

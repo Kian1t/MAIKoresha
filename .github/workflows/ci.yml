@@ -35,7 +35,7 @@ jobs:
           for instance in demo main; do
             export APP_ENV_FILE="$PWD/.env.$instance"
             cp .env.example "$APP_ENV_FILE"
-            for key in DJANGO_SECRET_KEY PGPASSWORD POSTGRES_PASSWORD SMTP_PASSWORD GITHUB_CLIENT_SECRET HH_CLIENT_SECRET TELEGRAM_CLIENT_SECRET; do
+            for key in DJANGO_SECRET_KEY PGPASSWORD POSTGRES_PASSWORD SMTP_PASSWORD GITHUB_CLIENT_SECRET TELEGRAM_CLIENT_SECRET; do
               echo "$key=$(openssl rand -hex 36)" >> "$APP_ENV_FILE"
             done
             echo 'SMTP_HOST=smtp.example.org' >> "$APP_ENV_FILE"
@@ -52,7 +52,7 @@ jobs:
             docker volume create "${COMPOSE_PROJECT_NAME}_data"
             docker run --rm -v "${COMPOSE_PROJECT_NAME}_data:/data" -v "$PWD/$file:/source:ro" alpine cp /source "/data/$file"
             sh ops/deploy.sh
-            docker compose exec -T db sh -ec 'test -z "$DJANGO_SECRET_KEY$SMTP_PASSWORD$GITHUB_CLIENT_SECRET$HH_CLIENT_SECRET$TELEGRAM_CLIENT_SECRET"'
+            docker compose exec -T db sh -ec 'test -z "$DJANGO_SECRET_KEY$SMTP_PASSWORD$GITHUB_CLIENT_SECRET$TELEGRAM_CLIENT_SECRET"'
             docker compose exec -T -e DJANGO_HSTS_SUBDOMAINS=1 -e DJANGO_HSTS_PRELOAD=1 web python manage.py check --deploy --fail-level WARNING
             curl -fsS -H 'Host: club.example.org' -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port/static/club.css" -o /dev/null
             for service in web mail; do
