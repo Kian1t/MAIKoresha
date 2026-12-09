@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from projects.recruitment import published_projects
 from . import galaxies
+from .demo_portfolio import example_origin
 from .groups import parse_group
 from .models import Contribution
 from .search import published_profiles
@@ -30,7 +31,9 @@ def connection_options(params):
 
 def browse_connections(params, member):
     options = connection_options(params)
-    origin = published_profiles().filter(member=member).values_list("pk", flat=True).first() if member else None
+    origin = example_origin(params)
+    if origin is None and member:
+        origin = published_profiles().filter(member=member).values_list("pk", flat=True).first()
     if not origin or not options["valid"] or (options["mode"] != "from" and not options["person"]):
         return [], "", None
     return find_connections(origin, options["kind"], options["distance"], options["mode"], options["person"])

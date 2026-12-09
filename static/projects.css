@@ -133,6 +133,8 @@
 .project-tile:nth-child(3n+3) .storefront-art { background:linear-gradient(135deg,#45355d,#88466a); }
 .project-tile h2 { padding:var(--card-pad); font-size:clamp(1rem,calc(.95rem + var(--card-pad) / 4),1.45rem); overflow-wrap:anywhere; }
 .project-tile h2 a::after { content:""; position:absolute; inset:0; }
+.portfolio-meta { display:grid; gap:.5rem; padding:0 var(--card-pad) var(--card-pad); }
+.portfolio-meta .text-link { position:relative; justify-self:start; }
 .project-tile:hover,.project-tile:focus-within,.spotlight-card:hover { border-color:#aeb8ff; }
 .project-tile:focus-within,.spotlight-card:focus-visible { outline:2px solid #a7c8ff; outline-offset:3px; }
 .project-storefront [data-more-projects] { margin-top:1rem; }

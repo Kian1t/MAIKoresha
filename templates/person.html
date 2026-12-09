@@ -7,11 +7,16 @@
 {% with links=profile.social_links %}{% if links %}<div class="profile-links" role="group" aria-label="Ссылки участника">{% for link in links %}<a class="provider-mark mark-{{ link.key }}" href="{{ link.url }}" target="_blank" rel="noopener noreferrer" aria-label="Открыть {{ link.label }}" title="Открыть {{ link.label }}">{% include "provider_mark.html" with key=link.key %}</a>{% endfor %}</div>{% endif %}{% endwith %}
 </div>{% if profile.current_job %}<p class="career-position">{{ profile.current_job.role }} · {{ profile.current_job.company_name }}</p>{% endif %}
 {% include "career_statuses.html" %}</div></div>
-{% if demo_profile %}<p class="muted">Демопрофиль · места работы, навыки и роли в учебных демопроектах приведены для примера.</p>{% endif %}
+{% if graduate_portfolio %}<small class="muted">Демо · по открытым данным</small>
+<a class="text-link" href="{% url 'graduate_showcase' 'map' %}">Путь от Саввы на карте</a>
+{% elif demo_profile %}<p class="muted">Демопрофиль · места работы, навыки и роли в учебных демопроектах приведены для примера.</p>{% endif %}
 {% if profile.is_graduate %}<p class="muted">{% if profile.graduation_year %}Выпускник {{ profile.graduation_year }}{% else %}Выпускник МАИ · Год выпуска не указан{% endif %}</p>{% else %}{% include "group_info.html" with group=profile.group_info %}{% endif %}
 {% if profile.in_project %}<a class="team-badge" href="#profile-projects">В команде проекта</a>{% endif %}
 {% if profile.desired_role %}<p>Желаемая роль — {{ profile.desired_role }}</p>{% endif %}
 {% include "workplaces.html" with jobs=profile.public_jobs %}
+{% if graduate_portfolio %}<section><h2>Образование</h2>
+<p>МАИ · бакалавриат по прикладной математике и информатике</p><p>ВШЭ · магистратура по финансам</p></section>
+<section><h2>Публикации</h2><a class="text-link" href="https://habr.com/ru/articles/671742/" target="_blank" rel="noopener noreferrer">Алгоритм преобразования НКА в эквивалентный ДКА</a></section>{% endif %}
 {% if profile.skills.all %}<h2>Навыки</h2><div class="tags">{% for skill in profile.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>{% endif %}
 </section>
 <section id="profile-projects"><div class="section-title"><h2>Проекты</h2></div>

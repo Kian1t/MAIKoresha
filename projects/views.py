@@ -13,6 +13,7 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods, require_safe
 
 from club.models import Contribution, Membership, Profile
+from club.demo_portfolio import ARCHIVE, COURSE, GRADUATE
 from club.thumbnails import digest, private_webp
 from club.views import member_only
 from .covers import attach_cached_covers, cover_version, repository_thumbnail, request_repository_cover
@@ -59,6 +60,11 @@ def gallery(request, member, mine=False):
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     context = gallery_search(projects, request.GET, include_choices=not fragment)
     page = context["projects"]
+    if settings.DEMO_MODE:
+        graduate_id = Profile.objects.filter(member__user__username=GRADUATE).values_list("pk", flat=True).first()
+        for project in page:
+            project.public_portfolio = project.owner_id == graduate_id and project.title in (COURSE, ARCHIVE)
+            project.archived_portfolio = project.public_portfolio and project.title == ARCHIVE
     attach_cached_covers(page)
     if not (fragment or mine or collection or context["search_open"] or request.GET.get("before")):
         context["spotlight"] = next((project for project in page if project.cover_url), page[0] if page else None)
@@ -106,7 +112,10 @@ def detail(request, member, pk):
     ).select_related("profile")
     project = get_object_or_404(project_cards(member).prefetch_related(Prefetch("contributions", queryset=credits)), pk=pk)
     own = project.owner.member_id == member.pk
+    public_portfolio = (settings.DEMO_MODE and project.title in (COURSE, ARCHIVE)
+                        and project.owner.member.user.username == GRADUATE)
     return render(request, "projects/detail.html", {
+        "public_portfolio": public_portfolio, "archived_portfolio": public_portfolio and project.title == ARCHIVE,
         "project": project, "own": own, "member": member, "team_form": TeamMemberForm(project) if own and edit_team else None,
     })
 

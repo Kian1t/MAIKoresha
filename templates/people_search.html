@@ -30,6 +30,7 @@
   <div id="active-conditions" aria-label="Активные условия"></div>
   <div id="catalog-results"{% if people_view != 'home' %} hidden{% endif %}>{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
   <form id="map-filters" action="{{ people_path }}" method="get" data-results-url="{{ people_path }}">
+    {% if demo_path_origin %}<input type="hidden" name="example" value="savva-maxim" data-origin="{{ demo_path_origin }}" data-target="{{ connection_person.id }}" data-chip-label="Учебный пример · от Саввы">{% endif %}
     <input type="hidden" name="search" value="1">
     <input type="hidden" name="lens" value="{{ lens }}" id="browse-lens">
     <label class="search-box"><span class="visually-hidden">Имя, группа, роль или компания</span><input type="search" name="q" maxlength="150" placeholder="Имя, группа, роль или компания" value="{{ query }}" autocomplete="off"></label>

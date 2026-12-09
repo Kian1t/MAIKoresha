@@ -21,6 +21,7 @@ from projects.models import ProjectCover, TeamOpening
 from projects.recruitment import attach_project_cards, published_projects
 
 from . import galaxies
+from .demo_portfolio import GRADUATE, example_origin
 from .forms import JobForm, ProfileCompletionForm, ProfileForm, ProjectForm
 from .signin import profile_complete
 from .imported_profile import aggregate_fields
@@ -65,6 +66,7 @@ def people_view_context(request, member, view, open_search=False, *, include_mat
         open_search_url=reverse(view, query=opened), close_search_url=reverse(view, query=filters),
         people_query=(opened if search_open else filters).urlencode(),
         connection_options=options, connection_person=selected_person,
+        demo_path_origin=example_origin(request.GET),
     )
     return context
 
@@ -141,7 +143,7 @@ def map_connections(request, member):
     if (kind not in {"all", "projects", "groups"} or mode not in {"from", "via", "to"}
             or not 1 <= distance <= MAX_DISTANCE or not after.isascii() or not after.isdecimal() or len(after) > 9):
         return HttpResponseBadRequest()
-    origin = published_profiles().filter(member=member).values_list("pk", flat=True).first()
+    origin = example_origin(request.GET) or published_profiles().filter(member=member).values_list("pk", flat=True).first()
     if origin is None:
         return JsonResponse({"needs_profile": True})
     person = None
@@ -226,7 +228,8 @@ def person(request, member, pk):
     ).order_by("-recruiting", "-pk").values("pk", "title", "description", "result_url", "recruiting", "owner_id")
     works = [(project, credits.get(project["pk"])) for project in projects]
     demo_profile = settings.DEMO_MODE and profile.demo_username.startswith("demo-")
-    return render(request, "person.html", {"profile": profile, "works": works, "demo_profile": demo_profile})
+    return render(request, "person.html", {"profile": profile, "works": works, "demo_profile": demo_profile,
+                                          "graduate_portfolio": demo_profile and profile.demo_username == GRADUATE})
 
 
 @member_only
