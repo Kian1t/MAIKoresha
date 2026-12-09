@@ -59,7 +59,7 @@ def star(profile, member):
             "self": profile.member_id == member.pk, "url": reverse("person", args=[profile.pk]),
             "skills": [skill.name for skill in profile.skills.all()],
             "avatar": profile.map_avatar_for(member),
-            "available": profile.opportunity == "project"}
+            "available": profile.seeks_project}
 
 
 def page(query, member, after=0):

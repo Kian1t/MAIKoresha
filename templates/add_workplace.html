@@ -1,0 +1,13 @@
+<dialog id="add-workplace" aria-labelledby="add-workplace-title">
+  <h2 id="add-workplace-title" tabindex="-1" autofocus>Добавить место работы</h2>
+  <form method="post" action="{% url 'add_job' %}?section=settings">
+    {% csrf_token %}
+    <div data-job-fields>{% include "job_fields.html" %}</div>
+    <p class="workplace-error" role="alert" hidden></p>
+    <div class="form-foot">
+      <button class="button" type="submit">Сохранить</button>
+      <button class="text-link" type="button" data-cancel-workplace>Отмена</button>
+    </div>
+  </form>
+</dialog>
+<span id="workplace-status" class="visually-hidden" role="status"></span>

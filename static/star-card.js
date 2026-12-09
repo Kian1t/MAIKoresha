@@ -2,18 +2,22 @@ function createStarCard(stage, selectProject, openCircle) {
   const card = document.getElementById("star-card");
   const link = card.querySelector(".card-profile");
   const projects = card.querySelector(".card-projects");
+  const toolbar = stage.closest(".observatory").querySelector(".sky-bottom");
   const relations = card.querySelector(".card-relations");
   const connections = card.querySelector(".card-connections");
-  const cache = new Map();
+  const career = card.querySelector(".card-career");
+  const logo = card.querySelector(".company-logo");
+  let request;
   let selected, pinned, timer, hoverTimer;
   const closeButton = card.querySelector(".card-close");
   const circle = card.querySelector(".card-circle");
-  circle.onclick = openCircle;
+  circle.onclick = () => openCircle(selected.person);
 
   function close(focus = false) {
     clearTimeout(timer);
     clearTimeout(hoverTimer);
     if (!selected) return;
+    request?.abort();
     selected.el.setAttribute("aria-expanded", "false");
     if (focus) selected.el.focus({preventScroll: true});
     selected = null;
@@ -23,11 +27,11 @@ function createStarCard(stage, selectProject, openCircle) {
   function place() {
     if (!selected) return;
     const {sx, sy} = selected, gap = 18;
-    const w = stage.clientWidth, h = stage.clientHeight;
+    const w = stage.clientWidth;
     const x = sx + gap + card.offsetWidth < w ? sx + gap : sx - gap - card.offsetWidth;
     card.style.left = Math.max(8, Math.min(w - card.offsetWidth - 8, x)) + "px";
     const top = (parseFloat(getComputedStyle(stage).getPropertyValue("--map-header-height")) || 0) + 8;
-    card.style.top = Math.max(top, Math.min(h - card.offsetHeight - 8, sy - card.offsetHeight / 2)) + "px";
+    card.style.top = Math.max(top, Math.min(toolbar.offsetTop - card.offsetHeight - 8, sy - card.offsetHeight / 2)) + "px";
   }
   function action(text, click) {
     const button = document.createElement("button");
@@ -38,14 +42,26 @@ function createStarCard(stage, selectProject, openCircle) {
     return button;
   }
   async function details(item) {
-    const {id} = item.person;
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    const url = new URL(stage.dataset.card.replace(/0\/$/, item.person.id + "/"), location.href);
+    url.search = clubBrowse.params();
     try {
-      if (!cache.has(id)) cache.set(id, fetch(stage.dataset.card.replace(/0\/$/, id + "/")).then(response => {
-        if (!response.ok || response.redirected) throw Error();
-        return response.json();
-      }));
-      const data = await cache.get(id);
-      if (selected !== item) return;
+      const response = await fetch(url, {signal: controller.signal});
+      if (response.redirected || [403, 404].includes(response.status)) {
+        if (selected === item && !controller.signal.aborted) {
+          close();
+          document.getElementById("region-status").textContent = "Профиль больше недоступен.";
+        }
+        return;
+      }
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (selected !== item || controller.signal.aborted) return;
+      career.innerHTML = data.career;
+      logo.hidden = !data.logo;
+      if (data.logo) logo.src = data.logo;
       projects.innerHTML = data.html;
       relations.replaceChildren();
       card.querySelector(".team-badge").hidden = !data.projects.length;
@@ -67,8 +83,7 @@ function createStarCard(stage, selectProject, openCircle) {
         relations.append(edit);
       }
     } catch {
-      cache.delete(id);
-      if (selected === item) {
+      if (selected === item && !controller.signal.aborted) {
         relations.replaceChildren(action("Не удалось загрузить связи. Повторить", () => details(item)));
         projects.replaceChildren(action("Загрузить проекты", () => details(item)));
       }
@@ -89,7 +104,10 @@ function createStarCard(stage, selectProject, openCircle) {
     pinned = pin;
     item.el.setAttribute("aria-expanded", "true");
     const p = item.person;
-    card.querySelector("h2").textContent = p.name;
+    card.querySelector("#card-name").textContent = p.name;
+    career.replaceChildren();
+    logo.hidden = true;
+    logo.removeAttribute("src");
     card.querySelector(".card-group").textContent = p.region.startsWith("alumni:") ?
       [p.region.split(":")[1] ? "Выпускник " + p.region.split(":")[1] : "Выпускник · Год выпуска не указан", p.group].filter(Boolean).join(" · ") :
       p.group || "Группа не указана";
@@ -99,7 +117,7 @@ function createStarCard(stage, selectProject, openCircle) {
     card.querySelector(".team-badge").hidden = true;
     projects.replaceChildren();
     relations.textContent = "Загружаем связи…";
-    circle.hidden = !p.self;
+    circle.textContent = p.self ? "Мои связи" : "Как познакомиться";
     connections.open = false;
     link.href = p.url;
     card.hidden = false;
@@ -126,6 +144,7 @@ function createStarCard(stage, selectProject, openCircle) {
     if (!card.contains(event.target) && !event.target.closest(".map-star")) close();
   });
   connections.addEventListener("toggle", place);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
   function preview(item) {
     clearTimeout(timer);
     clearTimeout(hoverTimer);

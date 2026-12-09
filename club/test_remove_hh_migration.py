@@ -23,12 +23,13 @@ class RemoveHhMigrationTests(unittest.TestCase):
             upload = members.create(user=user_model.objects.create(username="upload"), avatar_source="upload")
             old.get_model("club", "UploadedAvatar").objects.create(member=upload, image=b"own image")
             profile = old.get_model("club", "Profile").objects.create(
-                member=pinned, name="Сохранённое имя", desired_role="Аналитик", study_group="М8О-103БВ-26",
+                member=pinned, name="Сохранённое имя", desired_role="Аналитик", opportunity="job", study_group="М8О-103БВ-26",
                 hh_url="https://hh.ru/resume/manual", github_url="https://github.com/manual",
             )
             skill = old.get_model("club", "Skill").objects.create(slug="migration-skill", name="Навык")
             profile.skills.add(skill)
-            profile.jobs.create(organization="Лаборатория", role="Стажёр", start="2025-01-01")
+            past = profile.jobs.create(organization="Сбербанк / МАИ", role="Стажёр", start="2025-01-01", end="2025-06-01")
+            current = profile.jobs.create(organization="СБЕРБАНК", role="Аналитик", start="2025-07-01")
             legacy_photo = "https://hhcdn.ru/photo.jpg"
             for member in (pinned, auto, upload):
                 links.create(member=member, provider="hh", external_id=str(member.pk), url="https://hh.ru/resume/linked",
@@ -42,7 +43,8 @@ class RemoveHhMigrationTests(unittest.TestCase):
                 photos.create(pk=key, image=b"cached")
 
             connection.check_constraints()
-            MigrationExecutor(connection).migrate([("club", "0025_remove_hh")])
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
 
             self.assertFalse(LinkedAccount.objects.filter(provider="hh").exists())
             self.assertEqual(LinkedAccount.objects.get(pk=github.pk).details, {"photo": github_photo})
@@ -53,7 +55,11 @@ class RemoveHhMigrationTests(unittest.TestCase):
             self.assertEqual((saved.name, saved.desired_role, saved.github_url),
                              (profile.name, profile.desired_role, profile.github_url))
             self.assertEqual(list(saved.skills.values_list("pk", flat=True)), [skill.pk])
-            self.assertEqual(saved.jobs.get().organization, "Лаборатория")
+            self.assertEqual(saved.seeking_labels, ["Ищу работу"])
+            now, history = saved.jobs.all()
+            self.assertEqual((now.pk, now.organization, now.company_name, now.is_primary), (current.pk, "СБЕРБАНК", "Сбер", True))
+            self.assertEqual((history.pk, history.company_name, history.is_current, str(history.end)),
+                             (past.pk, "Сбербанк / МАИ", False, "2025-06-01"))
             self.assertEqual((saved.member.avatar_source, saved.member.avatar_url), ("auto", ""))
             self.assertEqual(Membership.objects.get(pk=auto.pk).avatar_url, github_photo)
             self.assertEqual(Membership.objects.get(pk=upload.pk).avatar_source, "upload")

@@ -19,7 +19,8 @@ LEDGER = "club_sqlite_import"
 SNAPSHOT_UPGRADES = {
     ("club", "0020_postgresql"), ("club", "0021_thumbnail_lease"), ("club", "0022_registration"),
     ("club", "0023_emailcode_pending_password"), ("club", "0024_optional_profile_skills"), ("club", "0025_remove_hh"),
-    ("club", "0026_project_created_at"),
+    ("club", "0026_project_created_at"), ("club", "0026_career_fields"),
+    ("club", "0027_career_constraints"), ("club", "0028_merge_careers_and_projects"),
 }
 BASELINE = {
     "club_groupdirectoryentry": ("course", "code", "source"),

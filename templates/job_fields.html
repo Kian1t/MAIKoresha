@@ -1,0 +1,24 @@
+<input type="hidden" name="work_flags" value="1">
+{{ form.non_field_errors }}
+<div class="field company-picker" data-companies="{% url 'company_suggestions' %}">
+  {{ form.organization.label_tag }}{{ form.organization }}{{ form.organization.errors }}
+  <div class="company-suggestions" hidden></div>
+  <small class="muted">Выберите компанию из списка или оставьте своё название.</small>
+</div>
+<div class="field">{{ form.role.label_tag }}{{ form.role }}{{ form.role.errors }}</div>
+<div class="job-switches">
+  <label>{{ form.is_current }} {{ form.is_current.label }}</label>
+  <label>{{ form.is_visible }} {{ form.is_visible.label }}</label>
+  <label data-primary-choice>{{ form.is_primary }} {{ form.is_primary.label }}</label>
+</div>
+<p class="muted">В профиле участники видят все опубликованные места работы. Возле ника показывается одно текущее место. Скрытая запись видна только вам в настройках.</p>
+<fieldset class="job-switches"><legend>Чем могу помочь здесь</legend>
+  <label>{{ form.can_tell }} {{ form.can_tell.label }}</label>
+  <label data-referral-choice>{{ form.can_refer }} {{ form.can_refer.label }}</label>
+</fieldset>
+<details class="skill-group" {% if form.start.errors or form.end.errors or form.description.errors or form.start.value or form.end.value or form.description.value %}open{% endif %}>
+  <summary>Период и задачи</summary>
+  <div class="field">{{ form.start.label_tag }}{{ form.start }}{{ form.start.errors }}</div>
+  <div class="field" data-end-month>{{ form.end.label_tag }}{{ form.end }}{{ form.end.errors }}</div>
+  <div class="field">{{ form.description.label_tag }}{{ form.description }}{{ form.description.errors }}</div>
+</details>

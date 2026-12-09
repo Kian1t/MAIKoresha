@@ -1,0 +1,7 @@
+{% with job=profile.current_job match=profile.matching_job %}
+{% if job %}<p class="career-position">{{ job.role }} · {{ job.company_name }}</p>{% endif %}
+{% include "career_statuses.html" %}
+{% if job and show_help or job.matches_work %}{% include "job_help.html" %}{% endif %}
+{% if match and match.pk != job.pk %}
+<div class="career-match"><p>{% if match.is_current %}Также работает{% else %}Работал раньше{% endif %} · {{ match.company_name }} · {{ match.role }}</p>{% include "job_help.html" with job=match %}</div>
+{% endif %}{% endwith %}

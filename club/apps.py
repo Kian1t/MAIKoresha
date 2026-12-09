@@ -29,7 +29,8 @@ class WorkMonths:
         self.periods = []
 
     def step(self, start, end):
-        self.periods.append((month_index(date.fromisoformat(start)), month_index(date.fromisoformat(end))))
+        if start is not None and end is not None:
+            self.periods.append((month_index(date.fromisoformat(start)), month_index(date.fromisoformat(end))))
 
     def finalize(self):
         return total_months(self.periods)

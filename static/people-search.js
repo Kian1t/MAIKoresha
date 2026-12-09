@@ -91,14 +91,6 @@
     return readBatch(template.content);
   }
 
-  function filterLabel() {
-    const labels = [];
-    if (query.value.trim()) labels.push(query.value.trim());
-    for (const select of form.querySelectorAll("select")) if (select.value) labels.push(select.selectedOptions[0].textContent);
-    for (const box of form.querySelectorAll("[name=skill]:checked")) labels.push(box.parentElement.textContent.trim());
-    return labels.join(" · ");
-  }
-
   async function refresh(params, initial = null) {
     const view = active();
     const key = params.toString();
@@ -129,7 +121,11 @@
         const rows = batch.grid || batch.catalog;
         if (batch.grid && !initial) batch.grid.querySelectorAll("details.project-peek").forEach(enableProjectPeek);
         if (first) {
-          if (isMap) batch.catalog.open = results.querySelector("details.map-catalog")?.open ?? false;
+          if (isMap) {
+            const previous = results.querySelector("details.map-catalog");
+            batch.catalog.open = previous?.dataset.filtered === batch.catalog.dataset.filtered ?
+              previous.open : batch.catalog.dataset.filtered === "true";
+          }
           if (!initial) {
             view.catalog.replaceChildren(batch.catalog);
             if (batch.grid) gridResults.replaceChildren(batch.grid);
@@ -147,7 +143,7 @@
         view.next = Number(batch.catalog.dataset.nextBatch) || 0;
         if (isMap) document.dispatchEvent(new CustomEvent("map:matches", {
           detail: {people: batch.stars, filtered: batch.catalog.dataset.filtered === "true", first,
-            total: batch.catalog.querySelector(".result-count").textContent, label: filterLabel()}
+            total: batch.catalog.querySelector(".result-count").textContent}
         }));
         if (!isMap && observer && view.next) {
           observer.observe(end);
@@ -179,7 +175,7 @@
   }
 
   function schedule(delay = 0) {
-    if (isMap) document.dispatchEvent(new CustomEvent("map:filter-pending", {detail: {label: filterLabel(), filtered: filters().size > 0}}));
+    if (isMap) document.dispatchEvent(new CustomEvent("map:filter-pending", {detail: {filtered: filters().size > 0}}));
     cancelLoad();
     active().key = null;
     const params = filters();
@@ -187,6 +183,14 @@
     timer = setTimeout(() => { timer = null; refresh(params); }, delay);
   }
   document.addEventListener("browse:change", event => schedule(event.detail.typing ? 160 : 0));
+  function revalidate() {
+    pages.directory.key = pages.map.key = null;
+    if (!isMap || !panel.hidden || filters().size) {
+      document.dispatchEvent(new CustomEvent("browse:change", {detail: {typing: false}}));
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) revalidate(); });
+  window.addEventListener("pageshow", event => { if (event.persisted) revalidate(); });
   form.addEventListener("submit", event => { event.preventDefault(); schedule(); });
   function clearFilters() {
     clubBrowse.reset();
@@ -296,7 +300,7 @@
   if (isMap) {
     if (!panel.hidden || filters().size) {
       if (filters().size) document.dispatchEvent(new CustomEvent("map:filter-pending", {
-        detail: {label: filterLabel(), filtered: true}
+        detail: {filtered: true}
       }));
       refresh(filters());
     }

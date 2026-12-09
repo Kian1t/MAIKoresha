@@ -48,7 +48,8 @@ def seed_person(username, name, group, role_key, skills, opportunity="project"):
     user, _ = get_user_model().objects.get_or_create(username=username, defaults={"password": make_password(None)})
     member, _ = Membership.objects.get_or_create(user=user, defaults={"is_active": True})
     profile, created = Profile.objects.get_or_create(member=member, defaults={
-        "name": name, "study_group": group, "desired_role": role, "opportunity": opportunity,
+        "name": name, "study_group": group, "desired_role": role,
+        **{"seeks_" + key: key == opportunity for key, _ in Profile.SEEKING},
     })
     if created:
         profile.skills.set(skills[slug] for slug in slugs)
@@ -123,6 +124,16 @@ def seed_student_teams():
     for name, (group, role, _, _) in MENTORS.items():
         username = "demo-mentor-" + slugify(name, allow_unicode=True)
         profiles[name], created = seed_person(username, name, group, role, skills)
+        # Only fictional mentors receive sample jobs. Reseeding respects subsequent profile edits.
+        if created and name == "Алёна Гурина · демо":
+            mentor = profiles[name]
+            mentor.jobs.create(organization="Сбер", role="Инженер по тестированию", can_tell=True, is_primary=True)
+            mentor.seeks_internship = True
+            mentor.save(update_fields=["seeks_internship"])
+        if created and name == "Юрий Лапшин · демо":
+            mentor = profiles[name]
+            mentor.jobs.create(organization="Сбер", role="Стажёр-аналитик", is_current=False)
+            mentor.jobs.create(organization="Яндекс", role="Аналитик данных", can_refer=True, is_primary=True)
         added += created
     for team in teams:
         seed_practice_team(team, profiles, skills)
