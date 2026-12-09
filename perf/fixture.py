@@ -55,7 +55,7 @@ def populate(extra):
         person = Profile.objects.create(member=member, name=f"Участник Стендов {i:04}",
                                         study_group=group, is_graduate=graduate,
                                         graduation_year=2023 + i % 3 if graduate else None,
-                                        opportunity="project")
+                                        seeks_project=True)
         person.skills.set([skills["python"], skills[("sql", "git", "react")[i % 3]]])
         people.append(person)
         if i % 6 == 5:

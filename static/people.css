@@ -29,7 +29,6 @@
 .search-selects { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0 10px; }
 .search-selects label { min-width:0; font-size:.78rem; color:#babac4; }
 .search-selects select { margin-top:4px; font-size:.87rem; }
-.availability-filter { grid-column:1 / -1; }
 .browse-switch { width:100%; margin-top:16px; }
 .map-mode-options { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:16px; }
 .map-mode-options button { color:#c2ccda; background:#ffffff08; border:1px solid #ffffff20; border-radius:20px; padding:9px 12px; min-height:40px; font:inherit; font-size:.84rem; cursor:pointer; }
@@ -38,9 +37,6 @@
 .map-mode-settings label { display:block; }
 .map-mode-settings select { margin:5px 0 12px; }
 #skill-status { color:#bdcfe7; margin-bottom:8px; }
-#opportunity-hint { display:flex; gap:7px 12px; flex-wrap:wrap; margin-bottom:12px; font-size:.85rem; }
-#opportunity-hint[hidden] { display:none; }
-.seeking-symbol { color:#93e5c4; }.opening-symbol { color:#ffdc94; }
 #connections-hint { margin:0 0 14px; color:#cbd6e4; }
 #connections-hint input { margin:.3rem 0; }
 #connections-hint small { display:block; margin-bottom:.75rem; color:var(--muted); }
@@ -97,3 +93,17 @@
 #retry-people[hidden] { display:none; }
 #retry-people { position:fixed; z-index:9; inset-inline:0; bottom:max(1rem,env(safe-area-inset-bottom)); width:max-content; max-width:calc(100% - 2rem); margin:0 auto; background:#242831; }
 .sky-bottom { flex-wrap:wrap; }
+.career-filters { margin:.5rem 0; }
+.career-filters details, .study-picker, .skill-picker { border-bottom:1px solid #ffffff19; padding:.1rem 0; }
+.career-filters summary, .study-picker > summary { font-size:.9rem; }
+.career-filters details[open] { padding-bottom:.55rem; }
+.career-filters label:not(.visually-hidden) { display:flex; align-items:center; gap:.4rem; padding:.35rem 0; font-size:.86rem; }
+#active-conditions { display:flex; flex-wrap:wrap; gap:5px; }
+#active-conditions:not(:empty) { margin:.6rem 0; }
+#active-conditions button { min-width:0; max-width:100%; border:1px solid #738aa857; border-radius:14px; padding:5px 9px; color:#dbe8fa; background:#263240; font:inherit; font-size:.8rem; cursor:pointer; overflow-wrap:anywhere; text-align:left; }
+#catalog-results .map-catalog { margin:0 0 .75rem; }
+#catalog-results .map-catalog ul { max-height:25dvh; overflow-y:auto; }
+.catalog-name .company-logo { width:1rem; height:1rem; }
+.directory-content.sized-cards:has([value="compact"]:checked) { --card-width:224px; }
+.directory-content:has([value="compact"]:checked) .id-row { flex-wrap:nowrap; align-items:flex-start; }
+.directory-content:has([value="compact"]:checked) .id-row h3 { font-size:1.2rem; line-height:1.25; }

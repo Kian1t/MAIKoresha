@@ -4,6 +4,8 @@ from django.db.models.functions import Coalesce
 from django.db.models.fields.json import KT
 from django.utils import timezone
 
+from projects.models import TeamOpening
+from .companies import directory
 from .experience import month_index, total_months
 from .groups import parse_group
 from .models import Contribution, LinkedAccount, Profile, Project, Skill, WorkExperience
@@ -15,11 +17,61 @@ EXPERIENCE = {
     "middle": ("От года до 3 лет", 12, 35),
     "senior": ("От 3 лет", 36, None),
 }
-AVAILABILITY = [
-    ("seeking", "Ищут команду"),
-    ("recruiting", "Авторы проектов с открытым набором"),
-    ("either", "Набор или поиск команды"),
-]
+SEEKING_FILTERS = [("internship", "Ищут стажировку"), ("job", "Ищут работу"), ("project", "Ищут команду")]
+
+
+def people_params(params):
+    """Translate saved links from the two former select controls."""
+    params = params.copy()
+    old_status = params.pop("opportunity", [])
+    for status in old_status:
+        if status:
+            params.appendlist("seeking", status)
+    availability = params.pop("availability", [])
+    if "seeking" in availability:
+        if any(value and value != "project" for value in params.getlist("seeking")):
+            params["team"] = "seeking"
+        elif "project" not in params.getlist("seeking"):
+            params.appendlist("seeking", "project")
+    elif "recruiting" in availability:
+        params["recruiting"] = "1"
+    elif "either" in availability:
+        params["team"] = "either"
+    return params
+
+
+def work_conditions(params):
+    company = params.get("company", "").strip()[:150]
+    period = params.get("period") or ("current" if company else "any")
+    role = params.get("role", "").strip()[:120]
+    conditions = {}
+    if company:
+        conditions["company_key"] = directory().key(company)
+    if period in ("current", "past"):
+        conditions["is_current"] = period == "current"
+    if role:
+        conditions["role__casefold__contains"] = role.casefold()
+    for field in ("can_tell", "can_refer"):
+        if params.get(field) == "1":
+            conditions[field] = True
+    return conditions
+
+
+def public_jobs():
+    return WorkExperience.objects.filter(is_visible=True)
+
+
+def open_roles():
+    return TeamOpening.objects.filter(project__owner_id=OuterRef("pk"), closed=False)
+
+
+def with_careers(people, conditions=None):
+    jobs = public_jobs()
+    if conditions:
+        jobs = jobs.annotate(matches_work=Q(**conditions))
+    return people.annotate(recruiting_project_id=Subquery(
+        open_roles().order_by("project_id").values("project_id")[:1]
+    )).prefetch_related(Prefetch("jobs", queryset=jobs, to_attr="public_jobs"))
 
 
 def published_profiles(*, include_credits=True):
@@ -42,8 +94,9 @@ PAGE_SIZE = 36
 
 def filter_words(people, words):
     for word in dict.fromkeys(words):
-        jobs = WorkExperience.objects.filter(profile_id=OuterRef("pk")).filter(
-            Q(role__casefold__contains=word) | Q(organization__casefold__contains=word) | Q(description__casefold__contains=word)
+        jobs = public_jobs().filter(profile_id=OuterRef("pk")).filter(
+            Q(role__casefold__contains=word) | Q(organization__casefold__contains=word)
+            | Q(description__casefold__contains=word) | Q(company_key__in=directory().matching(word))
         )
         skills = Skill.objects.filter(profile=OuterRef("pk"), name__casefold__contains=word)
         credits = Contribution.objects.filter(profile_id=OuterRef("pk"), project__title__casefold__contains=word,
@@ -55,7 +108,10 @@ def filter_words(people, words):
 
 def filter_experience(people, level, today):
     _, minimum, maximum = EXPERIENCE[level]
-    jobs = WorkExperience.objects.filter(profile_id=OuterRef("pk")).order_by().values("profile_id").annotate(
+    jobs = public_jobs().filter(profile_id=OuterRef("pk"))
+    if level == "none":
+        return people.filter(~Exists(jobs))
+    jobs = jobs.filter(start__isnull=False).filter(Q(is_current=True) | Q(end__isnull=False)).order_by().values("profile_id").annotate(
         months=Aggregate("start", Coalesce("end", Value(today)), function="club_work_months", output_field=IntegerField()),
     )
     people = people.alias(months=Coalesce(Subquery(jobs.values("months")), 0)).filter(months__gte=minimum)
@@ -63,13 +119,17 @@ def filter_experience(people, level, today):
 
 
 def search_context(params, *, include_matches=True, member=None, apply_lens=True, include_choices=True, include_credits=False):
+    params = people_params(params)
     selected = set(filter(None, params.getlist("skill")))
     query = params.get("q", "").strip()[:150]
     query_group = parse_group(query)
     words = (query_group.code if query_group else query).casefold().split()
     level = params.get("experience", "")
-    opportunity = params.get("opportunity", "")
-    availability = params.get("availability", "")
+    seeking = set(params.getlist("seeking")) & dict(SEEKING_FILTERS).keys()
+    recruiting = params.get("recruiting") == "1"
+    either = params.get("team") == "either"
+    seeks_team = params.get("team") == "seeking"
+    work = work_conditions(params)
     group = " ".join(params.get("group", "").split())
     selected_group = parse_group(group)
     if selected_group:
@@ -107,19 +167,19 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
         else:
             people = people.alias(course=Func("study_group", "study_year", function="club_study_course",
                                                output_field=IntegerField())).filter(course=int(year), is_graduate=False)
-    if opportunity:
-        people = people.filter(opportunity=opportunity)
-    if availability:
-        from projects.models import TeamOpening
-        recruiting = Exists(TeamOpening.objects.filter(project__owner_id=OuterRef("pk"), closed=False))
-        if availability == "seeking":
-            people = people.filter(opportunity="project")
-        elif availability == "recruiting":
-            people = people.filter(recruiting)
-        elif availability == "either":
-            people = people.filter(Q(opportunity="project") | Q(recruiting))
-        else:
-            people = people.none()
+    if seeking:
+        choices = Q()
+        for key in seeking:
+            choices |= Q(**{"seeks_" + key: True})
+        people = people.filter(choices)
+    if recruiting:
+        people = people.filter(Exists(open_roles()))
+    if either:
+        people = people.filter(Q(seeks_project=True) | Exists(open_roles()))
+    if seeks_team:
+        people = people.filter(seeks_project=True)
+    if work:
+        people = people.filter(Exists(public_jobs().filter(profile_id=OuterRef("pk"), **work)))
     if selected:
         membership = Profile.skills.through.objects.filter(skill__slug__in=selected).values("profile_id")
         people = people.filter(pk__in=membership.annotate(n=Count("pk")).filter(n=len(selected)).values("profile_id"))
@@ -141,7 +201,7 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
         people = people.filter(pk__in=[path[-1] for _, _, path in routes])
     page = None
     if include_matches:
-        rows = people.prefetch_related("jobs")
+        rows = with_careers(people, work)
         batch = params.get("batch")
         if batch in (None, "1"):
             first = list(rows[:PAGE_SIZE])
@@ -153,14 +213,16 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
             page = Paginator(rows, PAGE_SIZE).get_page(batch)
     matches = []
     for person in page or ():
-        jobs = list(person.jobs.all())
-        months = total_months((month_index(job.start), month_index(job.end or today)) for job in jobs)
-        matches.append({"person": person, "months": months, "job": jobs[0] if jobs else None,
+        months = total_months((month_index(job.start), month_index(job.end or today)) for job in person.public_jobs
+                              if job.start and (job.end or job.is_current))
+        matches.append({"person": person, "months": months, "job": person.current_job,
                         "map_avatar": person.map_avatar_for(member)})
     return {
         "matches": matches, "page": page, "selected": selected, "skills": Skill.objects.order_by("category", "name"),
-        "opportunity": opportunity, "opportunities": Profile.OPPORTUNITIES,
-        "availability": availability, "availability_options": AVAILABILITY,
+        "seeking": seeking, "seeking_options": SEEKING_FILTERS, "recruiting": recruiting, "either": either, "seeks_team": seeks_team,
+        "company": directory().by_id.get(work.get("company_key"), {}).get("name", params.get("company", "")),
+        "period": params.get("period") or ("current" if "company_key" in work else ""),
+        "role_query": params.get("role", ""), "can_tell": work.get("can_tell"), "can_refer": work.get("can_refer"),
         "query": query, "level": level, "levels": [(key, value[0]) for key, value in EXPERIENCE.items()],
         "group": groups.get(group.casefold(), group), "study_groups": sorted(groups.values(), key=str.casefold),
         "year": year, "study_years": [str(n) for n, _ in Profile._meta.get_field("study_year").choices],
@@ -168,6 +230,6 @@ def search_context(params, *, include_matches=True, member=None, apply_lens=True
         "program": program, "programs": sorted(programs.items()),
         "admission": admission, "admissions": [str(n) for n in sorted(admissions, reverse=True)],
         "lens": lens, "project": params.get("project", ""), "people_queryset": people,
-        "filtered": bool(selected or query or level or opportunity or availability or group or year or institute or program or admission
+        "filtered": bool(selected or query or level or seeking or recruiting or either or seeks_team or work or group or year or institute or program or admission
                          or apply_lens and (lens == "connections" or lens == "projects" and params.get("project"))),
     }

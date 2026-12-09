@@ -147,14 +147,14 @@ class MapConnectionTests(TestCase):
 
     def test_shared_filters_restrict_targets_but_keep_the_complete_chain(self):
         self.bridge.skills.set(Skill.objects.filter(slug__in=["python", "sql"]))
-        self.bridge.opportunity = "project"
+        self.bridge.seeks_project = True
         self.bridge.save()
         WorkExperience.objects.create(profile=self.bridge, organization="Лаборатория", role="Аналитик",
-                                      start="2024-01-01", end="2024-11-01")
+                                      is_current=False, start="2024-01-01", end="2024-11-01")
         common = {"lens": "connections", "type": "all", "skill": ["python", "sql"],
                   "group": self.bridge.study_group, "year": "2", "institute": "8",
                   "program": self.bridge.group_info.program, "admission": "2025", "experience": "junior",
-                  "opportunity": "project", "availability": "seeking", "q": "Миша", "search": "0"}
+                  "seeking": "project", "company": "Лаборатория", "period": "past", "q": "Миша", "search": "0"}
         for selection in [{"mode": "from", "distance": "3"},
                           {"mode": "via", "person": str(self.author.pk), "distance": "3"},
                           {"mode": "to", "person": str(self.bridge.pk), "distance": "5"}]:
@@ -177,7 +177,7 @@ class MapConnectionTests(TestCase):
                 self.assertContains(page, 'data-mode="connections" aria-pressed="true"')
                 self.assertNotContains(page, 'data-mode="skills"')
                 self.assertNotContains(page, 'data-mode="opportunities"')
-                for field in ["skill", "group", "year", "institute", "program", "admission", "experience", "opportunity", "availability", "mode", "distance", "type", "person", "project"]:
+                for field in ["skill", "group", "year", "institute", "program", "admission", "experience", "seeking", "company", "period", "role", "can_tell", "can_refer", "recruiting", "mode", "distance", "type", "person", "project"]:
                     self.assertContains(page, f'name="{field}"')
             for change in [{"skill": ["react"]}, {"type": "projects"}]:
                 self.assertEqual(self.targets(self.graph(**{**query, **change})), [])

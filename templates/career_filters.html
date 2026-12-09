@@ -1,0 +1,32 @@
+<div class="career-filters">
+  <details{% if company %} open{% endif %}><summary>Компания</summary>
+    <div class="company-picker" data-companies="{% url 'company_suggestions' %}">
+      <label class="visually-hidden" for="filter-company">Название компании</label>
+      <input id="filter-company" type="search" name="company" value="{{ company }}" data-company-input autocomplete="off" placeholder="Название компании" maxlength="150">
+      <div class="company-suggestions" hidden></div>
+    </div>
+  </details>
+  <details{% if period and period != 'any' %} open{% endif %}><summary>Где работает</summary>
+    <select name="period" aria-label="Где работает">
+      {% if not period %}<option value="" selected hidden>Любой период</option>{% endif %}
+      <option value="any"{% if period == 'any' %} selected{% endif %}>Любой период</option>
+      <option value="current"{% if period == 'current' %} selected{% endif %}>Работает сейчас</option>
+      <option value="past"{% if period == 'past' %} selected{% endif %}>Работал раньше</option>
+    </select>
+  </details>
+  <details{% if role_query %} open{% endif %}><summary>Должность</summary>
+    <input type="search" name="role" aria-label="Должность" placeholder="Например, аналитик" maxlength="120" value="{{ role_query }}">
+  </details>
+  <details{% if seeking %} open{% endif %}><summary>Что ищут</summary>
+    {% for key,label in seeking_options %}<label><input type="checkbox" name="seeking" value="{{ key }}"{% if key in seeking %} checked{% endif %}>{{ label }}</label>{% endfor %}
+  </details>
+  <details{% if recruiting %} open{% endif %}><summary>Кто набирает</summary>
+    <label><input type="checkbox" name="recruiting" value="1"{% if recruiting %} checked{% endif %}>Набирают в студенческий проект</label>
+  </details>
+  <details{% if can_tell or can_refer %} open{% endif %}><summary>Кто может помочь</summary>
+    <label><input type="checkbox" name="can_tell" value="1"{% if can_tell %} checked{% endif %}>Могут рассказать о компании</label>
+    <label><input type="checkbox" name="can_refer" value="1"{% if can_refer %} checked{% endif %}>Могут рассмотреть реферал</label>
+  </details>
+</div>
+{% if either %}<input type="hidden" name="team" value="either" data-chip-label="Ищут команду или набирают в проект">{% endif %}
+{% if seeks_team %}<input type="hidden" name="team" value="seeking" data-chip-label="Ищут команду">{% endif %}

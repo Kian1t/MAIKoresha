@@ -15,12 +15,12 @@
     <li data-keywords="курс учебная института группу"><a href="{{ profile_url }}?section=settings#id_study_group">Группа МАИ</a></li>
     <li data-keywords="звезда планета аватар карта аватарка"><a href="{{ profile_url }}?section=settings#id_map_photo">Фото на карте</a></li>
     <li data-keywords="позиция должность роль"><a href="{{ profile_url }}?section=settings#id_desired_role">Желаемая роль</a></li>
-    <li data-keywords="стажировка работа проект"><a href="{{ profile_url }}?section=settings#id_opportunity">Что ищу сейчас</a></li>
+    <li data-keywords="стажировка работа команда проект статус"><a href="{{ profile_url }}?section=settings#profile-seeking">Что ищу сейчас</a></li>
     <li data-keywords="компетенции добавить навык скилл"><a href="{{ profile_url }}?section=settings#profile-skills">Навыки</a></li>
     <li data-keywords="соцсети подключить сервисы привязка"><a href="{{ profile_url }}?section=settings#connections">Привязанные аккаунты</a></li>
     <li data-keywords="подключить привязать гитхаб гит"><a href="{{ profile_url }}?section=settings#service-github">GitHub</a></li>
     <li data-keywords="подключить привязать тг телеграм"><a href="{{ profile_url }}?section=settings#service-telegram">Telegram</a></li>
-    {% if profile.pk %}<li data-keywords="стаж добавить работу"><a href="{{ profile_url }}?section=settings#experience">Опыт работы</a></li>{% endif %}
+    <li data-keywords="стаж опыт добавить работу должность компания реферал"><a href="{{ profile_url }}?section=settings#experience">Где работаю и работал</a></li>
     {% if profile.is_graduate %}<li data-keywords="выпускник диплом"><a href="{{ profile_url }}?section=settings#id_graduation_year">Год выпуска</a></li>{% endif %}
   </ul>
   <p id="settings-search-empty" class="muted" role="status" hidden>Настройки не найдены.</p>

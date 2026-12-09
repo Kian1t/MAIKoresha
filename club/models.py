@@ -204,7 +204,7 @@ class Skill(models.Model):
 
 
 class Profile(models.Model):
-    OPPORTUNITIES = [("internship", "Стажировка"), ("job", "Работа"), ("project", "Проект")]
+    SEEKING = [("internship", "Ищу стажировку"), ("job", "Ищу работу"), ("project", "Ищу команду")]
     member = models.OneToOneField(Membership, on_delete=models.CASCADE)
     name = models.CharField("Имя и фамилия", max_length=100)
     study_group = models.CharField("Группа или курс", max_length=64, blank=True)
@@ -214,7 +214,9 @@ class Profile(models.Model):
     map_photo = models.BooleanField("Показывать фото на карте при приближении", default=False)
     study_year = models.PositiveSmallIntegerField("Курс", choices=[(n, str(n)) for n in range(1, 7)], null=True, blank=True)
     desired_role = models.CharField("Желаемая роль", max_length=120, blank=True)
-    opportunity = models.CharField("Что ищу сейчас", max_length=12, choices=OPPORTUNITIES, blank=True)
+    seeks_internship = models.BooleanField("Ищу стажировку", default=False)
+    seeks_job = models.BooleanField("Ищу работу", default=False)
+    seeks_project = models.BooleanField("Ищу команду", default=False)
     skills = models.ManyToManyField(Skill, verbose_name="Навыки", blank=True)
     github_url = models.URLField("GitHub", blank=True)
     telegram_username = models.CharField("Telegram", max_length=32, blank=True)
@@ -230,6 +232,19 @@ class Profile(models.Model):
     @property
     def group_info(self):
         return parse_group(self.study_group)
+
+    @property
+    def seeking_labels(self):
+        return [label for key, label in self.SEEKING if getattr(self, "seeks_" + key)]
+
+    @property
+    def current_job(self):
+        # public_jobs is ordered with the owner's selected current workplace first.
+        return self.public_jobs[0] if self.public_jobs and self.public_jobs[0].is_current else None
+
+    @property
+    def matching_job(self):
+        return next((job for job in self.public_jobs if getattr(job, "matches_work", False)), None)
 
     def save(self, *args, **kwargs):
         changed = kwargs.get("update_fields")
@@ -319,16 +334,46 @@ class Contribution(models.Model):
 class WorkExperience(models.Model):
     profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="jobs")
     organization = models.CharField("Компания или команда", max_length=150)
+    company_key = models.CharField(max_length=80, blank=True, editable=False, db_index=True)
     role = models.CharField("Должность или роль", max_length=120)
-    start = models.DateField("Месяц начала")
+    is_current = models.BooleanField("Работаю здесь сейчас", default=True)
+    is_primary = models.BooleanField("Показывать возле ника", default=False)
+    is_visible = models.BooleanField("Показывать участникам клуба", default=True)
+    can_tell = models.BooleanField("Могу рассказать о компании", default=False)
+    can_refer = models.BooleanField("Могу рассмотреть запрос на реферал", default=False)
+    start = models.DateField("Месяц начала", blank=True, null=True)
     end = models.DateField("Месяц окончания", blank=True, null=True)
-    description = models.TextField("Задачи и результаты", max_length=2000)
+    description = models.TextField("Задачи и результаты", max_length=2000, blank=True)
+
+    @property
+    def company(self):
+        from .companies import directory
+        return directory().by_id.get(self.company_key, {})
+
+    @property
+    def company_name(self):
+        return self.company.get("name", self.organization)
+
+    def save(self, *args, **kwargs):
+        from .companies import directory
+        fields = kwargs.get("update_fields")
+        if fields is None or "organization" in fields:
+            self.company_key = directory().key(self.organization)
+            if fields is not None:
+                kwargs["update_fields"] = {*fields, "company_key"}
+        super().save(*args, **kwargs)
 
     class Meta:
-        ordering = ["-start", "-pk"]
+        ordering = ["-is_current", "-is_primary", models.F("start").desc(nulls_last=True), "-pk"]
         verbose_name = "место работы"
         verbose_name_plural = "опыт работы"
-        constraints = [models.CheckConstraint(condition=models.Q(end__isnull=True) | models.Q(end__gte=models.F("start")), name="valid_job_period")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end__isnull=True) | models.Q(end__gte=models.F("start")), name="valid_job_period"),
+            models.CheckConstraint(condition=models.Q(is_current=False) | models.Q(end__isnull=True), name="current_job_has_no_end"),
+            models.CheckConstraint(condition=models.Q(can_refer=False) | models.Q(is_current=True), name="referral_at_current_job"),
+            models.CheckConstraint(condition=models.Q(is_primary=False) | models.Q(is_current=True, is_visible=True), name="primary_job_is_public_current"),
+            models.UniqueConstraint(fields=["profile"], condition=models.Q(is_primary=True), name="one_primary_job_per_profile"),
+        ]
 
 
 class SkillSuggestion(models.Model):

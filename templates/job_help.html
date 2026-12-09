@@ -1,0 +1,1 @@
+{% if job.can_tell or job.can_refer %}<div class="job-help">{% if job.can_tell %}<span>Могу рассказать о компании</span>{% endif %}{% if job.can_refer and job.is_current %}<span>Могу рассмотреть запрос на реферал</span>{% endif %}</div>{% endif %}

@@ -11,9 +11,13 @@ from projects.covers import repository_url
 
 class ProfileForm(forms.ModelForm):
     link_fields = {"github": "github_url", "telegram": "telegram_username"}
+    seeking = forms.MultipleChoiceField(label="Что ищу сейчас", choices=Profile.SEEKING, required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Можно выбрать несколько. Отмеченные статусы видны участникам клуба. «Ищу команду» — для участия в студенческом проекте.")
 
     def __init__(self, *args, member=None, import_source=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.initial["seeking"] = [key for key, _ in Profile.SEEKING if getattr(self.instance, "seeks_" + key)]
         self.fields["study_group"].required = True
         self.fields["study_group"].error_messages["required"] = "Укажите группу МАИ."
         skills = self.fields["skills"]
@@ -52,7 +56,7 @@ class ProfileForm(forms.ModelForm):
     class Meta:
         model = Profile
         fields = ["name", "study_group", "is_graduate", "graduation_year", "map_photo",
-                  "desired_role", "opportunity", "skills", "github_url", "telegram_username"]
+                  "desired_role", "seeking", "skills", "github_url", "telegram_username"]
         help_texts = {"study_group": "Курс определяется по коду группы.",
                       "graduation_year": "Для выпускников. Можно оставить пустым."}
         labels = {"study_group": "Группа МАИ", "map_photo": "Показывать моё фото другим на карте при приближении"}
@@ -71,6 +75,23 @@ class ProfileForm(forms.ModelForm):
         if self.instance.pk and value == self.instance.study_group:
             return value
         raise forms.ValidationError("Введите полное обозначение из личного кабинета МАИ, например М8О-103БВ-26.")
+
+    def seeking_updates(self):
+        if "opportunity" in self.data and "seeking_present" not in self.data and "seeking" not in self.data:
+            selected = [self.data["opportunity"]]
+        else:
+            selected = self.cleaned_data["seeking"]
+        return {"seeks_" + key: key in selected for key, _ in Profile.SEEKING}
+
+    def save(self, commit=True):
+        profile = super().save(commit=False)
+        if "seeking" in self.fields:
+            for field, selected in self.seeking_updates().items():
+                setattr(profile, field, selected)
+        if commit:
+            profile.save()
+            self.save_m2m()
+        return profile
 
     def clean_github_url(self):
         value = self.cleaned_data["github_url"]

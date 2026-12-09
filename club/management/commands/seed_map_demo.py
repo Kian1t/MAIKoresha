@@ -40,7 +40,7 @@ class Command(BaseCommand):
                 "address": f"{username}@{settings.MAI_EMAIL_DOMAIN}"})
             person, _ = Profile.objects.get_or_create(member=member, defaults={
                 "name": name, "study_group": group, "is_graduate": bool(year), "graduation_year": year,
-                "opportunity": "project" if key == "data" else ""})
+                "seeks_project": key == "data"})
             if group and person.study_group == group.replace("БВ-", "Б-"):
                 person.study_group = group
                 person.save(update_fields=["study_group"])

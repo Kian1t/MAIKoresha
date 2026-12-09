@@ -27,17 +27,17 @@
     </div>
     <button type="button" id="retry-index" hidden>Повторить загрузку проектов</button>
   </div>
+  <div id="active-conditions" aria-label="Активные условия"></div>
+  <div id="catalog-results"{% if people_view != 'home' %} hidden{% endif %}>{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
   <form id="map-filters" action="{{ people_path }}" method="get" data-results-url="{{ people_path }}">
     <input type="hidden" name="search" value="1">
     <input type="hidden" name="lens" value="{{ lens }}" id="browse-lens">
     <label class="search-box"><span class="visually-hidden">Имя, группа, роль или компания</span><input type="search" name="q" maxlength="150" placeholder="Имя, группа, роль или компания" value="{{ query }}" autocomplete="off"></label>
-    <div class="search-selects">
+    {% include "career_filters.html" %}
+    <details class="study-picker"{% if group or year or institute or program or admission or level %} open{% endif %}><summary>Учёба и опыт</summary><div class="search-selects">
       {% include "study_filters.html" %}
       <label>Опыт работы<select name="experience"><option value="">Любой</option>{% for key,label in levels %}<option value="{{ key }}"{% if level == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-      <label>Что предложить<select name="opportunity"><option value="">Все варианты</option>{% for key,label in opportunities %}<option value="{{ key }}"{% if opportunity == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-      <label class="availability-filter">Возможности<select name="availability"><option value="">Все участники</option>{% for key,label in availability_options %}<option value="{{ key }}"{% if availability == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    </div>
-    <div id="opportunity-hint" hidden><span><b class="seeking-symbol">＋</b> Ищу команду</span><span><b class="opening-symbol">◇</b> Набор в проект</span></div>
+    </div></details>
     <details class="skill-picker"{% if selected %} open{% endif %}>
       <summary>Навыки <span id="skill-count">{% if selected %}{{ selected|length }}{% endif %}</span></summary>
       <div class="skill-options">{% regroup skills by category as groups %}{% for group in groups %}
@@ -48,7 +48,6 @@
     <a id="reset-search" href="{{ people_path }}?search=1"{% if not filtered %} hidden{% endif %}>Сбросить фильтры</a>
     <noscript><button class="button">Применить</button></noscript>
   </form>
-  <div id="catalog-results"{% if people_view != 'home' %} hidden{% endif %}>{% if not defer_catalog %}{% include "map_results.html" %}{% endif %}</div>
   {% if people_view == "home" %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'directory' %}{% if people_query %}?{{ people_query }}{% endif %}">В каталог</a>
   {% else %}<a class="button browse-switch" data-people-view data-browse-switch href="{% url 'home' %}{% if people_query %}?{{ people_query }}{% endif %}">К карте</a>{% endif %}
   <label class="galaxy-navigation map-only">Перейти к курсу<select id="galaxy-jump"><option value="" disabled selected>Выберите курс или выпускников</option>{% for g in sky.galaxies %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>

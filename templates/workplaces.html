@@ -1,0 +1,18 @@
+<section id="experience" class="workplaces">
+  <div class="section-title"><h2>Где работаю и работал</h2>
+    {% if manage %}<a class="button outline" href="{% url 'add_job' %}{% if manage %}?section=settings{% endif %}">Добавить место работы</a>{% endif %}
+  </div>
+  {% if manage %}<p class="muted">Участники видят опубликованные записи в профиле, каталоге и на карте. Одно текущее место можно выбрать для показа возле ника.</p>{% endif %}
+  {% for job in jobs %}
+    {% ifchanged job.is_current %}<h3 class="employment-period">{% if job.is_current %}Сейчас{% else %}Раньше{% endif %}</h3>{% endifchanged %}
+    <article class="employment-row">
+      <div class="employment-name">{% include "company_logo.html" %}<strong>{{ job.company_name }}</strong></div>
+      <p>{{ job.role }}</p>
+      {% if job.start or job.end %}<p class="muted">{% if job.start %}С {{ job.start|date:"m.Y" }}{% endif %}{% if job.end %} по {{ job.end|date:"m.Y" }}{% elif job.is_current and job.start %} по настоящее время{% endif %}</p>{% endif %}
+      {% include "job_help.html" %}
+      {% if job.description %}<p>{{ job.description|linebreaksbr }}</p>{% endif %}
+      {% if manage %}<div class="employment-controls"><span>{% if not job.is_visible %}Видно только вам{% elif job.is_primary %}Видно участникам · возле ника{% else %}Видно участникам{% endif %}</span>
+        <a class="text-link" href="{% url 'edit_job' job.pk %}?section=settings" aria-label="Редактировать место работы в {{ job.company_name }}">Редактировать</a></div>{% endif %}
+    </article>
+  {% empty %}<p class="muted">Место работы пока не указано.</p>{% endfor %}
+</section>

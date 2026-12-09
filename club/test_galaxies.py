@@ -81,7 +81,7 @@ class GalaxyMapTests(TestCase):
     def test_graduation_moves_existing_star_and_keeps_cross_course_team(self):
         owner = self.person("Lead", "М8О-401Б-22")
         web = self.person("Web", "М8О-101Б-26")
-        data = self.person("Data", "М8О-202Б-25", opportunity="project")
+        data = self.person("Data", "М8О-202Б-25", seeks_project=True)
         project = Project.objects.create(owner=owner, title="Атлас")
         for p in (web, data):
             Contribution.objects.create(profile=p, project=project, text="Участник")
