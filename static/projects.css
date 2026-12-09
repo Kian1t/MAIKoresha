@@ -61,8 +61,9 @@
 .storefront-spotlight { margin:0 0 2rem; }
 .storefront-spotlight h2 { margin:0 0 .65rem; font-size:1.35rem; }
 .spotlight-card {
+  position:relative;
   display:grid;
-  grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  grid-template-columns:minmax(0,1fr) min(42%,420px);
   align-items:stretch;
   overflow:hidden;
   border:1px solid #aeb8ff55;
@@ -70,9 +71,27 @@
   color:#fff;
   background:linear-gradient(125deg,#382676,#212b65 55%,#202844);
 }
+.spotlight-backdrop {
+  position:absolute;
+  inset:-15%;
+  width:130%;
+  height:130%;
+  object-fit:cover;
+  filter:blur(48px) brightness(.48);
+  pointer-events:none;
+}
+.spotlight-card::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(90deg,#161725a8,transparent 72%);
+  pointer-events:none;
+}
 .spotlight-name {
   grid-area:1 / 1;
   align-self:end;
+  position:relative;
+  z-index:2;
   padding:clamp(1.2rem,3vw,2.4rem);
   font-size:clamp(1.55rem,4vw,3.6rem);
   font-weight:650;
@@ -92,7 +111,15 @@
 .storefront-art span { font-size:clamp(2rem,6vw,5rem); font-weight:700; line-height:1; }
 .storefront-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#24213f; }
 .storefront-art img[hidden] { display:none; }
-.spotlight-card .storefront-art { grid-area:1 / 2; min-height:100%; }
+.spotlight-card .storefront-art {
+  grid-area:1 / 2;
+  z-index:1;
+  aspect-ratio:1;
+  background:transparent;
+  min-width:0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%);
+  mask-image:linear-gradient(90deg,transparent,#000 22%);
+}
 .spotlight-card .storefront-art span { font-size:clamp(3rem,12vw,9rem); }
 .project-tile {
   position:relative;
@@ -113,7 +140,14 @@
 
 @media (max-width:560px) {
   .spotlight-card { grid-template-columns:1fr; }
-  .spotlight-card .storefront-art { grid-area:1 / 1; }
+  .spotlight-card .storefront-art {
+    grid-area:1 / 1;
+    justify-self:center;
+    width:100%;
+    max-width:420px;
+    -webkit-mask-image:linear-gradient(180deg,#000 70%,transparent);
+    mask-image:linear-gradient(180deg,#000 70%,transparent);
+  }
   .spotlight-name { grid-area:2 / 1; }
   .project-storefront:not(:has([value="large"]:checked)) .project-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
   .project-storefront .project-tile h2 { padding:.75rem; }
