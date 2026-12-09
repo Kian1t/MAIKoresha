@@ -1,0 +1,4 @@
+{% if profile.seeking_labels or profile.recruiting_project_id %}<div class="career-statuses" aria-label="Что ищу сейчас">
+  {% for label in profile.seeking_labels %}<span>{{ label }}</span>{% endfor %}
+  {% if profile.recruiting_project_id %}<a href="{% url 'projects:detail' profile.recruiting_project_id %}#open-roles">Набираю в проект</a>{% endif %}
+</div>{% endif %}

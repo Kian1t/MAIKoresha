@@ -1,13 +1,13 @@
 <div class="cards people-grid">{% for result in matches %}{% with profile=result.person %}
 <article class="person-card" data-person="{{ profile.pk }}">
   <div class="id-row"><div class="avatar {% cycle '' 'clay' 'pine' %}" aria-hidden="true">{% include "avatar_contents.html" with photo=profile.member.thumbnail_url %}</div>
-  <div><h3><a href="{% url 'person' profile.pk %}">{{ profile.name }}</a></h3><p class="muted">{{ profile.study_group }}</p></div></div>
-  {% if profile.desired_role or profile.opportunity %}<p class="card-experience">{{ profile.desired_role }}{% if profile.desired_role and profile.opportunity %} · {% endif %}{{ profile.get_opportunity_display }}</p>{% endif %}
-  {% if result.job %}<p class="card-experience">{{ result.job.role }} · {{ result.job.organization }} · {{ result.months }} мес.</p>{% endif %}
+  <div><h3><a href="{% url 'person' profile.pk %}">{{ profile.name }}</a> {% include "company_logo.html" with job=result.job %}</h3><p class="muted">{{ profile.study_group }}</p></div></div>
+  {% include "career_summary.html" %}
+  {% if profile.desired_role or result.months %}<p class="card-experience">{% if profile.desired_role %}Желаемая роль · {{ profile.desired_role }}{% endif %}{% if result.months %}{% if profile.desired_role %} · {% endif %}Опыт {{ result.months }} мес.{% endif %}</p>{% endif %}
   <div class="tags">{% for skill in profile.skills.all %}<span>{{ skill.name }}</span>{% endfor %}</div>
   {% if profile.in_project %}<span class="team-badge">В команде проекта</span>{% endif %}
   {% if profile.preview_projects %}<details class="project-peek"><summary>МАИ Projects · {{ profile.preview_projects|length }}</summary>
   {% for project in profile.preview_projects %}{% include "projects/compact_card.html" %}{% endfor %}</details>{% endif %}
 </article>{% endwith %}
-{% empty %}<div class="empty"><h3>Пока никого не нашли</h3><p>Попробуйте другой навык или посмотрите весь каталог.</p><a class="button outline" href="{% url 'directory' %}?search=1">Сбросить фильтры</a></div>
+{% empty %}<div class="empty"><h3>Пока никого не нашли</h3><p>Снимите одно из условий поиска или сбросьте фильтры.</p><a class="button outline" href="{% url 'directory' %}?search=1">Сбросить фильтры</a></div>
 {% endfor %}</div>

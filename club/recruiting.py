@@ -1,15 +1,21 @@
 import unicodedata
+from contextlib import nullcontext
 
 from django import forms
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Min, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
+from django.templatetags.static import static
 from django.views.decorators.http import require_http_methods
 
+from .companies import directory, normalized
+from .forms import JobForm
 from .models import Profile, Skill, SkillSuggestion, WorkExperience
-from .search import search_context
+from .search import public_jobs, published_profiles, search_context
 from .views import member_only
 
 
@@ -22,30 +28,28 @@ def map_results(request, member):
     return render(request, "map_results.html", search_context(request.GET, member=member, include_choices=False))
 
 
-class JobForm(forms.ModelForm):
-    class Meta:
-        model = WorkExperience
-        fields = ["role", "organization", "start", "end", "description"]
-        widgets = {
-            "start": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
-            "end": forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
-            "description": forms.Textarea(attrs={"rows": 3}),
-        }
+@member_only
+@require_http_methods(["GET"])
+def company_suggestions(request, member):
+    query = request.GET.get("q", "").strip()[:150]
+    catalog = directory()
+    key = catalog.key(query)
+    options = [
+        {"name": entry["name"], "logo": static(entry["logo"]) if entry.get("logo") else ""}
+        for entry in (catalog.by_id[company] for company in catalog.matching(query))
+    ]
+    manual = public_jobs().filter(profile__in=published_profiles().values("pk"), company_key__startswith="manual:").filter(
+        Q(organization__casefold__contains=query.casefold()) | Q(company_key=key))
+    names = manual.values("company_key").annotate(name=Min("organization")).order_by("name").values_list("name", flat=True)
+    options.extend({"name": name, "logo": ""} for name in names[:15])
+    options.sort(key=lambda option: (catalog.key(option["name"]) != key, normalized(option["name"])))
+    return JsonResponse({"companies": options[:15]})
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in ("start", "end"):
-            self.fields[field].input_formats = ["%Y-%m"]
 
-    def clean(self):
-        data = super().clean()
-        start, end = data.get("start"), data.get("end")
-        today = timezone.localdate()
-        if start and start > today:
-            self.add_error("start", "Начало работы не может быть в будущем.")
-        if end and (end > today or (start and end < start)):
-            self.add_error("end", "Укажите месяц от начала работы до текущего месяца.")
-        return data
+def ensure_primary(profile):
+    first = profile.jobs.filter(is_current=True, is_visible=True).first()
+    if first and not first.is_primary:
+        profile.jobs.filter(pk=first.pk).update(is_primary=True)
 
 
 @member_only
@@ -55,21 +59,44 @@ def edit_job(request, member, pk=None):
     if not profile:
         messages.info(request, "Сначала заполните профиль, затем откроется форма опыта работы.")
         return redirect(reverse("edit_profile") + "?section=experience")
-    job = get_object_or_404(WorkExperience, pk=pk, profile=profile) if pk else WorkExperience(profile=profile)
-    form = JobForm(request.POST if request.method == "POST" else None, instance=job)
     in_settings = request.GET.get("section") == "settings"
     return_url = (reverse("edit_profile", query={"section": "settings"}, fragment="experience")
                   if in_settings else reverse("person", args=[profile.pk]))
-    if request.method == "POST":
-        if pk and request.POST.get("action") == "delete":
-            job.delete()
-            return redirect(return_url)
-        if form.is_valid():
-            form.save()
-            return redirect(return_url)
+    jobs = profile.jobs
+    data = request.POST.copy() if request.method == "POST" else None
+    inline = in_settings and pk is None and data is not None and request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    with transaction.atomic() if data is not None else nullcontext():
+        if data is not None:
+            # Serialize changes to the chosen workplace, including deletion and replacement.
+            Profile.objects.select_for_update().get(pk=profile.pk)
+        job = get_object_or_404(jobs, pk=pk) if pk else WorkExperience(profile=profile)
+        if data is not None and "work_flags" not in data:
+            # Forms already open during rollout used an empty end month to mean current.
+            if not data.get("end"):
+                data.setdefault("is_current", "on")
+            for flag in ("is_visible", "is_primary", "can_refer", "can_tell"):
+                if getattr(job, flag):
+                    data.setdefault(flag, "on")
+        form = JobForm(data, instance=job)
+        deleting = pk and data is not None and data.get("action") == "delete"
+        if data is not None and (deleting or form.is_valid()):
+            if deleting:
+                job.delete()
+            else:
+                if form.cleaned_data["is_primary"]:
+                    jobs.filter(is_primary=True).exclude(pk=pk).update(is_primary=False)
+                form.save()
+            ensure_primary(profile)
+            if not inline:
+                return redirect(return_url)
+            workplaces = list(jobs.all())
+    if inline:
+        if form.errors:
+            return JsonResponse({"html": render_to_string("job_fields.html", {"form": form})}, status=422)
+        return JsonResponse({"html": render_to_string("workplaces.html", {"jobs": workplaces, "manage": True})})
     return render(request, "edit.html", {
-        "form": form, "title": "Редактировать опыт" if pk else "Добавить опыт",
-        "intro": "Можно добавить стажировку или работу в команде. Если вы ещё здесь работаете, оставьте месяц окончания пустым.",
+        "job_editor": True, "form": form, "title": "Редактировать место работы" if pk else "Добавить место работы",
+        "intro": "Для добавления достаточно компании и должности.",
         "cancel_url": return_url, "deletable": bool(pk),
         "account_tab": "profile" if in_settings else None, "profile": profile,
     })

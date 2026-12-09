@@ -15,10 +15,15 @@ function startStarMap(sky) {
   const notice = document.getElementById("region-status");
   const selfPointer = document.getElementById("self-pointer");
   const scaleLabel = document.getElementById("scale");
-  const card = createStarCard(stage, chooseProject, () => {
+  const card = createStarCard(stage, chooseProject, person => {
     choiceVersion++;
-    document.getElementById("connection-mode").value = "from";
-    clubBrowse.setLens("connections");
+    document.dispatchEvent(new Event("map:close-search"));
+    if (person.self) {
+      document.getElementById("connection-mode").value = "from";
+      clubBrowse.setLens("connections");
+    } else {
+      clubBrowse.selectPerson(person, true);
+    }
     document.getElementById("connection-title").focus({preventScroll: true});
   });
   const camera = {x: 0, y: 0, k: 1};
@@ -30,11 +35,10 @@ function startStarMap(sky) {
   const palette = [166, 242, 306, 202, 48, 270, 20, 188];
   let w, h, fit, self, frame, layerX = 0, layerY = 0, selectedProject = "", team = new Set(), filtered = false;
   let index, gestureEnded = -Infinity, animation, layerScale, waitForMouseMove = false;
-  let overlay = "overview", filterText = "", filterStatus = "", availability = "";
+  let overlay = "overview", filterStatus = "";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const forcedColors = matchMedia("(forced-colors: active)");
   forcedColors.addEventListener("change", invalidate);
-  const openings = new Map();
   const mast = document.querySelector(".mast");
   let headerHeight = mast.getBoundingClientRect().height;
   const network = createMapConnections(stage, stars, receive, invalidate, fitPath);
@@ -164,8 +168,11 @@ function startStarMap(sky) {
           item.el.querySelector(".star-portrait")?.remove();
           item.el.classList.remove("has-portrait");
         }
+        if (item.person.name !== p.name) {
+          item.el.setAttribute("aria-label", [p.self ? "Вы · " + p.name : p.name, c.full].join(" · "));
+          item.el.querySelector(".star-name").textContent = p.self ? "Вы" : p.name;
+        }
         item.person = p;
-        item.lastAvailability = undefined;
         continue;
       }
       const el = button("map-star " + (p.self ? "self" : p.region === sky.nearest ? "peer" : "other"), "");
@@ -179,13 +186,7 @@ function startStarMap(sky) {
       core.className = "star-core"; label.className = "star-name";
       label.textContent = p.self ? "Вы" : p.name;
       el.append(core, label);
-      if (p.available) {
-        const badge = document.createElement("span");
-        badge.className = "seeking-badge";
-        badge.innerHTML = '<b aria-hidden="true">＋</b><span>Ищу команду</span>';
-        el.append(badge);
-      }
-      const item = {person: p, c, ...starPosition(p.id, c), el, lastAvailability: "", highlighted: false};
+      const item = {person: p, c, ...starPosition(p.id, c), el, highlighted: false};
       el.style.left = item.x / bounds.w * 100 + "%";
       el.style.top = item.y / bounds.h * 100 + "%";
       stars.set(p.id, item);
@@ -193,7 +194,10 @@ function startStarMap(sky) {
       el.onclick = event => {
         if (event.detail && performance.now() <= gestureEnded + 220) return;
         if (overlay === "connections") network.select(item.person);
-        else card.open(item, true);
+        else {
+          document.dispatchEvent(new Event("map:close-search"));
+          card.open(item, true);
+        }
         invalidate();
       };
       el.onpointerenter = event => {
@@ -439,16 +443,16 @@ function startStarMap(sky) {
         item.labelLeft = labelLeft;
         item.el.classList.toggle("label-left", labelLeft);
       }
-      if (item.lastAvailability !== availability) {
-        item.el.setAttribute("aria-label", [item.person.self ? "Вы · " + item.person.name : item.person.name,
-          item.c.full, availability && item.person.available ? "Ищу команду" : ""].filter(Boolean).join(" · "));
-        item.lastAvailability = availability;
-      }
       if (showNames) visibleStars.push(item);
       const highlighted = Boolean(highlights?.has(id));
       if (item.highlighted !== highlighted) {
         item.highlighted = highlighted;
         item.el.classList.toggle("highlight", highlighted);
+      }
+      const target = overlay === "connections" && matches.has(id);
+      if (item.target !== target) {
+        item.target = target;
+        item.el.classList.toggle("matched-target", target);
       }
       if (portraits && within(item.sx, item.sy, 0)) portrait(item);
     }
@@ -468,11 +472,6 @@ function startStarMap(sky) {
       position(projectNode, x, y, within(x, y, 80));
     } else if (!projectNode.hidden) projectNode.hidden = true;
     if (!forcedColors.matches) drawStarField(scaleChanged, highlights);
-    for (const item of openings.values()) {
-      const [x, y] = screen(item.x, item.y);
-      const relevant = overlay === "connections" ? network.highlighted.has(item.owner) : matches.has(item.owner);
-      position(item.el, x, y + item.offset, ["recruiting", "either"].includes(availability) && relevant && within(x, y + item.offset, 70));
-    }
     prioritizeView();
     const scaleText = Math.round(camera.k * 100) + "%";
     if (scaleLabel.textContent !== scaleText) scaleLabel.textContent = scaleText;
@@ -499,6 +498,19 @@ function startStarMap(sky) {
       Math.max(1, usableBottom-usableTop-64) / Math.max(1, bottom-top)));
     aim((left+right)/2, (top+bottom)/2 + (h-usableTop-usableBottom)/(2*k), k);
   }
+  document.getElementById("catalog-results").addEventListener("click", event => {
+    const link = event.target.closest("a.catalog-person");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const item = stars.get(Number(link.closest("[data-person]").dataset.person));
+    if (!item) return;
+    event.preventDefault();
+    document.dispatchEvent(new Event("map:close-search"));
+    aim(item.x, item.y, Math.max(camera.k, 1), false);
+    requestAnimationFrame(() => {
+      if (overlay === "connections") network.select(item.person);
+      else card.open(item, true);
+    });
+  });
   function focusGalaxy(g) {
     jump.value = "";
     notice.textContent = g.clusters.length ? "" : "В этой галактике пока нет участников.";
@@ -654,12 +666,10 @@ function startStarMap(sky) {
     choiceVersion++;
     const params = clubBrowse.params();
     selectedProject = params.get("project") || "";
-    availability = params.get("availability") || "";
-    stage.dataset.availability = availability;
     filtered = params.size > 0;
     setOverlay(params.get("lens") || "overview", event?.detail?.typing);
     updateProjectNode();
-    if (overlay === "projects" || ["recruiting", "either"].includes(availability)) {
+    if (overlay === "projects") {
       clubBrowse.loadProjects().then(receiveProjects);
     }
   }
@@ -685,7 +695,7 @@ function startStarMap(sky) {
     const selected = modePicker.querySelector('[data-mode="' + overlay + '"]');
     let text = selected.textContent;
     if (overlay === "projects" && selectedProject) text += " · " + (index?.find(p => String(p.id) === selectedProject)?.title || "");
-    if (filtered) text += " · " + [filterText, filterStatus].filter(Boolean).join(" · ");
+    if (filtered && filterStatus) text += " · " + filterStatus;
     modeBadge.textContent = text;
     modeBadge.parentElement.hidden = overlay === "overview" && !filtered;
     document.getElementById("club-search").dataset.filtered = String(overlay !== "overview" || filtered);
@@ -694,23 +704,6 @@ function startStarMap(sky) {
     choiceVersion++;
     clubBrowse.reset();
   };
-  function renderOptions() {
-    const offsets = new Map();
-    for (const p of index || []) {
-      const c = regions.get(p.region);
-      if (!p.recruiting || !c || openings.has(p.id)) continue;
-      const el = document.createElement("a");
-      el.className = "opening-node";
-      el.textContent = "◇ Набор · " + p.title;
-      el.title = "Открыт набор в проект «" + p.title + "»";
-      el.href = stage.dataset.projectLink.replace(/0\/$/, p.id + "/");
-      const offset = offsets.get(p.owner_id) || 0;
-      offsets.set(p.owner_id, offset + 26);
-      openings.set(p.id, {...starPosition(p.owner_id, c), owner: p.owner_id, el, offset: -40 - offset});
-      el.hidden = true;
-      layer.append(el);
-    }
-  }
   function updateProjectNode() {
     const project = index?.find(p => String(p.id) === selectedProject);
     if (project) {
@@ -721,7 +714,6 @@ function startStarMap(sky) {
   function receiveProjects(projects) {
     if (!projects || index === projects) return;
     index = projects;
-    renderOptions();
     updateProjectNode();
     updateModeBadge();
     invalidate();
@@ -740,8 +732,7 @@ function startStarMap(sky) {
     }
     clubBrowse.setLens(id ? "projects" : "overview", id);
   }
-  function filterSummary(data, status) {
-    filterText = data.label;
+  function filterSummary(status) {
     filterStatus = status;
     matchCount.textContent = status;
     updateModeBadge();
@@ -749,7 +740,7 @@ function startStarMap(sky) {
   document.addEventListener("map:filter-pending", event => {
     const data = event.detail;
     matches.clear(); filtered = data.filtered;
-    filterSummary(data, data.filtered ? "Поиск…" : "");
+    filterSummary(data.filtered ? "Поиск…" : "");
     invalidate();
   });
   document.addEventListener("map:filter-error", () => { filterStatus = "Ошибка загрузки"; matchCount.textContent = "Загрузка прервалась. Повторите поиск."; updateModeBadge(); });
@@ -757,7 +748,7 @@ function startStarMap(sky) {
     const data = event.detail;
     if (data.first) matches.clear();
     filtered = data.filtered;
-    filterSummary(data, data.filtered ? "Найдено: " + data.total : "");
+    filterSummary(data.filtered ? "Найдено: " + data.total : "");
     for (const p of data.people) matches.add(p.id);
     receive(data.people);
   });

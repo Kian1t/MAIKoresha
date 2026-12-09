@@ -10,6 +10,7 @@ urlpatterns = [
     path("avatars/<int:member_id>/profile/<slug:version>.webp", avatars.avatar_thumbnail, {"size": 512}, name="profile_photo"),
     path("find/", views.directory, {"open_search": True}, name="find_people"),
     path("find/map-results/", recruiting.map_results, name="map_results"),
+    path("find/companies/", recruiting.company_suggestions, name="company_suggestions"),
     path("find/suggest/", recruiting.suggest_skill, name="suggest_skill"),
     path("me/experience/new/", recruiting.edit_job, name="add_job"),
     path("me/experience/<int:pk>/", recruiting.edit_job, name="edit_job"),

@@ -8,6 +8,7 @@ from django.db.models import Exists, F, OuterRef, Q
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import json_script
 from django.views.decorators.cache import never_cache
@@ -20,13 +21,13 @@ from projects.models import ProjectCover, TeamOpening
 from projects.recruitment import attach_project_cards, published_projects
 
 from . import galaxies
-from .forms import ProfileCompletionForm, ProfileForm, ProjectForm
+from .forms import JobForm, ProfileCompletionForm, ProfileForm, ProjectForm
 from .signin import profile_complete
 from .imported_profile import aggregate_fields
 from .map_connections import MAX_DISTANCE, PAGE_SIZE, connection_options, find_connections, path_page
 from .models import Contribution, LinkedAccount, Membership, Profile, Project, UploadedAvatar
 from .providers import configured
-from .search import published_profiles, search_context
+from .search import people_params, published_profiles, search_context, with_careers, work_conditions
 from .thumbnails import digest, image_errors_uncached
 
 
@@ -48,7 +49,7 @@ def people_view_context(request, member, view, open_search=False, *, include_mat
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     context = search_context(request.GET, include_matches=include_matches, member=member,
                              include_choices=not fragment, include_credits=view == "directory")
-    filters = request.GET.copy()
+    filters = people_params(request.GET)
     filters.pop("search", None)
     filters.pop("page", None)
     filters.pop("batch", None)
@@ -189,11 +190,14 @@ def map_projects(request, member):
 
 @member_only
 def star_card(request, member, pk):
-    profile = get_object_or_404(published_profiles(), pk=pk)
+    profile = get_object_or_404(with_careers(published_profiles(), work_conditions(request.GET)), pk=pk)
     projects = attach_project_cards([profile], member)
+    job = profile.current_job
     return JsonResponse({
         "projects": [{"id": project.pk, "title": project.title} for project in projects],
         "html": render_to_string("star_projects.html", {"projects": profile.preview_projects}, request=request),
+        "career": render_to_string("career_summary.html", {"profile": profile, "show_help": True}),
+        "logo": static(job.company["logo"]) if job and job.company.get("logo") else "",
         **galaxies.relationships(Profile.objects.filter(member=member).first(), profile),
     })
 
@@ -212,14 +216,14 @@ def directory(request, member, open_search=False):
 
 @member_only
 def person(request, member, pk):
-    people = published_profiles()
+    people = with_careers(published_profiles())
     if settings.DEMO_MODE:
         people = people.annotate(demo_username=F("member__user__username"))
     profile = get_object_or_404(people, pk=pk)
     credits = {credit.project_id: credit for credit in profile.contributions.all()}
-    projects = published_projects().filter(Q(owner=profile) | Q(pk__in=credits)).alias(
+    projects = published_projects().filter(Q(owner=profile) | Q(pk__in=credits)).annotate(
         recruiting=Exists(TeamOpening.objects.filter(project_id=OuterRef("pk"), closed=False))
-    ).order_by("-recruiting", "-pk").values("pk", "title", "description", "result_url")
+    ).order_by("-recruiting", "-pk").values("pk", "title", "description", "result_url", "recruiting", "owner_id")
     works = [(project, credits.get(project["pk"])) for project in projects]
     demo_profile = settings.DEMO_MODE and profile.demo_username.startswith("demo-")
     return render(request, "person.html", {"profile": profile, "works": works, "demo_profile": demo_profile})
@@ -233,9 +237,12 @@ def edit_profile(request, member):
                        member=member, import_source=request.GET.get("source"))
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
-            fields = ("name", "study_group", "graduation_year", "map_photo", "desired_role", "opportunity", "github_url", "telegram_username")
+            fields = ("name", "study_group", "graduation_year", "map_photo", "desired_role", "github_url", "telegram_username")
+            defaults = {field: form.cleaned_data[field] for field in fields if field in form.cleaned_data}
+            if "seeking_present" in request.POST or "seeking" in request.POST or "opportunity" in request.POST:
+                defaults.update(form.seeking_updates())
             saved, _ = Profile.objects.update_or_create(
-                member=member, defaults={field: form.cleaned_data[field] for field in fields if field in form.cleaned_data},
+                member=member, defaults=defaults,
             )
             saved.skills.set(form.cleaned_data["skills"])
         if request.GET.get("section") == "experience":
@@ -266,6 +273,7 @@ def edit_profile(request, member):
         })
     return render(request, "edit.html", {
         "form": form, "title": "Настройки профиля", "profile": profile, "connections": connections, "account_tab": "profile",
+        "add_workplace": JobForm() if profile else None,
         "messages": page_messages,
         "editor_fields": [field for field in form if field.name not in form.link_fields.values()],
         "imported_fields": aggregate_fields(form.linked_accounts.values()),

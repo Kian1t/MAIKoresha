@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from .models import Contribution, Membership, Profile, Project, Skill, SkillSuggestion, WorkExperience
@@ -9,7 +11,7 @@ class RecruitingTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("candidate")
         self.member = Membership.objects.create(user=self.owner, is_active=True)
-        self.profile = Profile.objects.create(member=self.member, name="Алёна", study_group="8", opportunity="internship")
+        self.profile = Profile.objects.create(member=self.member, name="Алёна", study_group="8", seeks_internship=True)
         self.profile.skills.set(Skill.objects.filter(slug__in=["python", "sql"]))
         self.reader = get_user_model().objects.create_user("reader")
         other = Membership.objects.create(user=self.reader, is_active=True)
@@ -96,6 +98,26 @@ class RecruitingTests(TestCase):
         self.client.post(url, {"action": "delete"})
         self.assertFalse(WorkExperience.objects.exists())
 
+    def test_add_from_settings_updates_only_workplaces_and_keeps_standalone_form(self):
+        url = reverse("add_job", query={"section": "settings"})
+        payload = {"organization": "Сбербанк", "role": "Аналитик", "work_flags": "1",
+                   "is_current": "on", "is_visible": "on"}
+        ajax = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+        invalid = self.client.post(url, {**payload, "start": "2999-01"}, **ajax)
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIn("Начало работы не может быть в будущем.", invalid.json()["html"])
+        self.assertFalse(self.profile.jobs.exists())
+        result = self.client.post(url, payload, **ajax)
+        self.assertEqual(result.status_code, 200)
+        markup = result.json()["html"]
+        self.assertIn('id="experience"', markup)
+        self.assertNotIn("<html", markup)
+        self.assertIn("Аналитик", markup)
+        self.assertEqual(self.profile.jobs.get().company_name, "Сбер")
+        self.assertContains(self.client.get(url), 'id="editor-form"')
+        self.assertRedirects(self.client.post(url, {**payload, "organization": "Лаборатория"}),
+                             reverse("edit_profile", query={"section": "settings"}, fragment="experience"))
+
     def test_project_and_availability_filters_combine_with_skills_on_both_views(self):
         from projects.models import TeamOpening
         other = Profile.objects.get(member__user=self.reader)
@@ -103,7 +125,7 @@ class RecruitingTests(TestCase):
         Contribution.objects.create(project=project, profile=self.profile)
         Contribution.objects.create(project=project, profile=other)
         opening = TeamOpening.objects.create(project=project, role="Фронтенд")
-        other.opportunity = "project"
+        other.seeks_project = True
         other.save()
         for query, expected in [
             ({"lens": "projects", "project": project.pk}, [self.profile, other]),
@@ -147,3 +169,46 @@ class RecruitingTests(TestCase):
         self.client.logout()
         for name in ["find_people", "add_job", "suggest_skill"]:
             self.assertEqual(self.client.get(reverse(name)).status_code, 302)
+
+    def test_private_work_never_matches_keywords_experience_companies_or_help(self):
+        private = self.profile.jobs.create(organization="Скрытое бюро", role="Уникальная должность",
+            start="2020-01-01", is_visible=False, can_tell=True, can_refer=True)
+        self.client.force_login(self.reader)
+        fragment = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+        for route in ["directory", "home", "map_results"]:
+            for query in [{"q": "уникальная"}, {"company": private.organization}, {"role": "уникальная"},
+                          {"experience": "senior"}, {"can_refer": "1"}, {"can_tell": "1"}]:
+                with self.subTest(route=route, query=query):
+                    self.assertFalse(self.client.get(reverse(route), query, **fragment).context["matches"])
+        hints = reverse("company_suggestions")
+        self.assertEqual(self.client.get(hints, {"q": "бюро"}).json()["companies"], [])
+        self.assertNotContains(self.client.get(reverse("person", args=[self.profile.pk])), private.organization)
+        star = self.client.get(reverse("star_card", args=[self.profile.pk])).json()
+        self.assertNotIn(private.organization, star["career"])
+        private.is_visible = True
+        private.save(update_fields=["is_visible"])
+        self.assertEqual(self.client.get(hints, {"q": "бюро"}).json()["companies"], [{"name": private.organization, "logo": ""}])
+        self.member.is_active = False
+        self.member.save()
+        self.assertEqual(self.client.get(hints, {"q": "бюро"}).json()["companies"], [])
+        self.assertEqual(self.client.get(reverse("star_card", args=[self.profile.pk])).status_code, 404)
+
+    def test_additional_career_cards_use_the_same_number_of_queries(self):
+        from projects.models import TeamOpening
+        for i in range(8):
+            user = get_user_model().objects.create_user(f"list-{i}")
+            member = Membership.objects.create(user=user, is_active=True)
+            person = Profile.objects.create(member=member, name=f"Кандидат {i}", seeks_job=True)
+            person.jobs.create(organization="сбербанк", role="Аналитик", can_tell=True)
+            project = Project.objects.create(owner=person, title=f"Проект {i}")
+            TeamOpening.objects.create(project=project, role="Разработчик")
+        query = {"company": "sber", "can_tell": "1", "seeking": "job", "recruiting": "1"}
+        for route in ["home", "directory"]:
+            counts = []
+            for term, size in [("Кандидат 0", 1), ("Кандидат", 8)]:
+                with CaptureQueriesContext(connection) as recorded:
+                    response = self.client.get(reverse(route), {**query, "q": term}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+                self.assertEqual(len(response.context["matches"]), size)
+                self.assertContains(response, "companies/sber.svg")
+                counts.append(len(recorded))
+            self.assertEqual(*counts)
