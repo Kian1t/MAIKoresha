@@ -12,4 +12,7 @@ if [ "$status" = pending ]; then
     snapshot=$(CLUB_DB_ENGINE=sqlite python manage.py backup_db --directory /backups)
     python manage.py import_sqlite --instance "$instance" "$snapshot"
 fi
+if [ "$instance" = demo ]; then
+    python manage.py seed_graduate_portfolio
+fi
 python manage.py check_club_data

@@ -52,6 +52,8 @@ const clubBrowse = (() => {
     }
   }
   function controls() {
+    const example = form.elements.example;
+    if (example) example.disabled = lens.value !== "connections" || mode.value !== "to" || personId.value !== example.dataset.target;
     panel.dataset.mode = lens.value;
     for (const button of panel.querySelectorAll("[data-mode]")) {
       button.setAttribute("aria-pressed", String(button.dataset.mode === lens.value));

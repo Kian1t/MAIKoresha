@@ -1,8 +1,9 @@
 from django.urls import path
 
-from . import avatars, recruiting, views
+from . import avatars, demo_views, recruiting, views
 
 urlpatterns = [
+    path("demo/maxim-sysoev/<slug:page>/", demo_views.graduate_showcase, name="graduate_showcase"),
     path("me/complete/", views.complete_profile, name="complete_profile"),
     path("me/avatar/", avatars.set_avatar, name="set_avatar"),
     path("avatars/<int:member_id>/", avatars.uploaded_avatar, name="uploaded_avatar"),

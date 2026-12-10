@@ -14,6 +14,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.vary import vary_on_headers
 from django.views.decorators.http import require_GET, require_POST, require_http_methods, require_safe
 
+from club.demo_portfolio import ARCHIVE, COURSE, GRADUATE
 from club.models import Contribution, Membership, Profile, Project
 from club.thumbnails import digest, private_webp
 from club.views import member_only
@@ -61,6 +62,11 @@ def gallery(request, member, mine=False):
     fragment = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     context = gallery_search(projects, request.GET, include_choices=not fragment)
     page = context["projects"]
+    if settings.DEMO_MODE:
+        graduate_id = Profile.objects.filter(member__user__username=GRADUATE).values_list("pk", flat=True).first()
+        for project in page:
+            project.public_portfolio = project.owner_id == graduate_id and project.title in (COURSE, ARCHIVE)
+            project.archived_portfolio = project.public_portfolio and project.title == ARCHIVE
     attach_cached_covers(page)
     if not (fragment or mine or collection or context["search_open"] or request.GET.get("before")):
         featured = list(projects.order_by("?")[:8])
@@ -158,7 +164,10 @@ def detail(request, member, pk):
     own = project.owner.member_id == member.pk
     result_repository = repository_url(project.result_url)
     github_url = next((url for url in (project.repository, result_repository) if url.startswith("https://github.com/")), "")
+    public_portfolio = (settings.DEMO_MODE and project.title in (COURSE, ARCHIVE)
+                        and project.owner.member.user.username == GRADUATE)
     return render(request, "projects/detail.html", {
+        "public_portfolio": public_portfolio, "archived_portfolio": public_portfolio and project.title == ARCHIVE,
         "project": project, "own": own, "member": member, "team_form": TeamMemberForm(project) if own and edit_team else None,
         "github_url": github_url,
         "show_repository_link": bool(project.repository_url and project.repository_url != project.result_url

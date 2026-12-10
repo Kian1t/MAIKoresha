@@ -74,7 +74,7 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
       const a = stars.get(step.source).person, b = stars.get(step.target).person;
       const row = document.createElement("li");
       row.tabIndex = -1;
-      row.append(link(a.id === origin ? "Вы" : a.name, a.url), " → ", link(b.name, b.url), " · +" + step.cost);
+      row.append(link(a.self ? "Вы" : a.name, a.url), " → ", link(b.name, b.url), " · +" + step.cost);
       if (step.projects.length) {
         const reason = document.createElement("div");
         reason.append(step.projects.length === 1 ? "Общий проект · " : "Общие проекты · ");
@@ -232,7 +232,7 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     const selected = variantPicker.value;
     variantPicker.replaceChildren(new Option("Все кратчайшие пути", ""));
     state.paths.forEach((route, i) => variantPicker.add(new Option("Путь " + (i + 1) + " · " +
-      route.people.map(id => id === origin ? "Вы" : stars.get(id).person.name).join(" → "), String(i + 1))));
+      route.people.map(id => stars.get(id).person.self ? "Вы" : stars.get(id).person.name).join(" → "), String(i + 1))));
     variantPicker.value = selected;
   }
   variantPicker.onchange = render;
@@ -287,7 +287,7 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
     } else {
       const edge = edges[best];
       const a = stars.get(edge.source).person, b = stars.get(edge.target).person;
-      message((a.id === origin ? "Вы" : a.name) + " → " + b.name + " · +" + edge.cost + " · " +
+      message((a.self ? "Вы" : a.name) + " → " + b.name + " · +" + edge.cost + " · " +
         [edge.projects.map(project => project.title).join(", "), edge.group].filter(Boolean).join(" · "));
     }
   }
@@ -299,7 +299,8 @@ function createMapConnections(stage, stars, receive, invalidate, fitPath) {
       variantRequest?.abort();
       panel.hidden = !active;
       if (active) {
-        origin = own?.person.id;
+        const example = document.getElementById("map-filters").elements.example;
+        origin = example?.value && !example.disabled ? Number(example.dataset.origin) : own?.person.id;
         if (typing) refreshTimer = setTimeout(refresh, 160);
         else refresh();
       }
